@@ -76,7 +76,22 @@ function paraPadraoAzure(ar) {
   return (pg.words || []).map(w => { const xs = w.polygon.filter((_, i) => i % 2 === 0), ys = w.polygon.filter((_, i) => i % 2 === 1);
     return { texto: w.content, conf: w.confidence, caixa: [Math.min(...xs) / pg.width * 1000, Math.min(...ys) / pg.height * 1000, Math.max(...xs) / pg.width * 1000, Math.max(...ys) / pg.height * 1000] }; });
 }
+function jsonDe(t) { // aceita JSON puro ou dentro de ```
+  t = String(t || '').replace(/```(?:json)?/gi, '').trim(); const i = t.search(/[\[{]/), j = Math.max(t.lastIndexOf(']'), t.lastIndexOf('}'));
+  if (i < 0 || j < i) throw new Error('resposta do Gemini sem JSON'); return JSON.parse(t.slice(i, j + 1));
+}
+const trocaCaixa = c => (Array.isArray(c) && c.length === 4 ? [c[1], c[0], c[3], c[2]] : null); // Gemini: [ymin,xmin,ymax,xmax] -> [x0,y0,x1,y1]
+function deGemini(o) { const cx = o.caixa || {}; return Object.assign({}, o, { caixa: { nome: trocaCaixa(cx.nome), cpf: trocaCaixa(cx.cpf), nascimento: trocaCaixa(cx.nascimento) } }); }
+async function gemini(blob, modo) {
+  const el = document.getElementById('ofict');
+  if (!el || !el.checked) throw new Error('Marque “fichas fictícias” em Configuração: o plano gratuito do Gemini não deve receber dados reais.');
+  const r = await req('/gemini?modo=' + encodeURIComponent(modo), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await b64(blob) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('Gemini: ' + (j.msg || j.erro || 'erro ' + r.status)); Uso.somar('gemini');
+  return jsonDe(j.texto);
+}
+const PROVCAMPO = { async gemini(blob, k) { const o = await gemini(blob, k), x = Array.isArray(o) ? o[0] : o; return x || {}; } };
 const PROV = {
+  async gemini(blob) { const arr = await gemini(blob, 'ficha'); return { linhas: (Array.isArray(arr) ? arr : [arr]).filter(o => o && typeof o === 'object').map(deGemini) }; },
   async google(blob) {
     const r = await req('/google', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await b64(blob) });
     if (!r.ok) throw new Error('Google: erro ' + r.status); Uso.somar('google');
@@ -110,7 +125,7 @@ async function lerFoto(f, provs, aoStatus) {
   const img = (f.proc && f.proc.blob) || f.blob, listas = [];
   const res = await Promise.allSettled(provs.map(async p => { aoStatus && aoStatus(p, 'lendo…'); const pal = await PROV[p](img); aoStatus && aoStatus(p, 'ok'); return pal; }));
   res.forEach((x, i) => {
-    if (x.status === 'fulfilled') listas.push({ p: provs[i], o: extrairRegistros(x.value, cfg.layout).map(deRegistro) });
+    if (x.status === 'fulfilled') listas.push({ p: provs[i], o: Array.isArray(x.value) ? extrairRegistros(x.value, cfg.layout).map(deRegistro) : x.value.linhas });
     else { aoStatus && aoStatus(provs[i], 'falhou: ' + (x.reason && x.reason.message || 'erro')); listas.push({ p: provs[i], o: null, erro: x.reason }); }
   });
   const boas = listas.filter(l => l.o); if (!boas.length) throw new Error((listas[0] && listas[0].erro && listas[0].erro.message) || 'nenhuma leitura concluída');
@@ -136,8 +151,9 @@ async function reler(r, k, prov) {
   if (!f || !bx) throw new Error('não há recorte automático deste campo');
   r.tent = r.tent || {}; if ((r.tent[k] || 0) >= 2) throw new Error('limite de 2 novas análises atingido'); r.tent[k]++ ;
   const bm = await createImageBitmap((f.proc && f.proc.blob) || f.blob), bl = await recorte(bm, bx, 0.6, true); if (bm.close) bm.close();
-  const pal = await PROV[prov](bl), tx = pal.map(w => w.texto).join(' ').trim();
-  r.src[k].push(leitCmp({ valor: tx, confianca: pal.length ? Math.min(...pal.map(w => w.conf == null ? 1 : w.conf)) : null, ilegivel: !tx }, k, 're', prov));
+  if (PROVCAMPO[prov]) { const o = await PROVCAMPO[prov](bl, k); r.src[k].push(leitCmp(o, k, 're', prov)); }
+  else { const pal = await PROV[prov](bl), tx = pal.map(w => w.texto).join(' ').trim();
+    r.src[k].push(leitCmp({ valor: tx, confianca: pal.length ? Math.min(...pal.map(w => w.conf == null ? 1 : w.conf)) : null, ilegivel: !tx }, k, 're', prov)); }
   if (r.crops[k]) URL.revokeObjectURL(r.crops[k].url); r.crops[k] = { blob: bl, url: URL.createObjectURL(bl) }; consolidar(r);
 }
 window.Leitura = { cfg, Uso, testar, lerFoto, reler, PROV, extrairRegistros, agruparLinhas, paraPadraoGoogle, paraPadraoAzure, aoUso: null };

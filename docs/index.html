@@ -21,7 +21,7 @@
  <div class="opts"><label><input type="checkbox" id="oauto" checked> Recortar e melhorar automaticamente ao receber</label>
  <label><input type="checkbox" id="oread"> Ler assim que chegar (usa a cota do provedor)</label></div>
  <div id="grade" class="grade"></div>
- <div class="bar"><button class="p" id="ler">Ler fichas</button><button id="lcal">Ajustar colunas</button><span class="mut" id="lst"></span><span class="mut" id="pst"></span></div>
+ <div class="bar"><button class="p" id="ldig">Digitar ficha (sem custo)</button><button id="ler">Ler fichas (OCR)</button><button id="lcal">Ajustar colunas</button><span class="mut" id="lst"></span><span class="mut" id="pst"></span></div>
 </section>
 
 <section class="card"><details><summary><b>Configuração da leitura</b></summary>
@@ -30,6 +30,7 @@
  <label class="cmp" for="ct">Chave de acesso</label><input type="password" id="ct" autocomplete="off">
  <div class="bar"><button id="ctest">Testar conexão</button><span class="mut" id="cst"></span></div>
  <div id="cprov" class="opts"></div>
+ <div class="opts"><label><input type="checkbox" id="ofict"> Confirmo que as fichas enviadas ao Gemini são <b>fictícias</b> (o plano gratuito do Google pode usar e revisar o conteúdo)</label></div>
  <div class="opts"><label><input type="checkbox" id="cauto"> Reler automaticamente os campos duvidosos (gasta mais chamadas)</label></div>
  <p class="mut" id="uso"></p>
 </details></section>
@@ -52,6 +53,15 @@
 </section>
 <p class="mut foot">Dados pessoais (LGPD): compartilhe o acesso apenas com quem precisa e apague os registros quando não forem mais necessários.</p>
 </main>
+
+<div id="di" class="modal" hidden><div class="box huge">
+ <h2>Digitar a ficha</h2><p class="mut">Olhe a foto ampliada e digite uma pessoa por linha. A página formata e valida CPF e data na hora. Nada sai do seu computador.</p>
+ <div class="dg"><div><label class="cmp" for="diz">Zoom da foto</label><input type="range" id="diz" min="100" max="300" value="100"><div class="dfoto"><img id="dif" alt="Ficha"></div></div>
+ <div><div class="scroll"><table><thead><tr><th>Nome</th><th>CPF</th><th>Nascimento</th><th></th></tr></thead><tbody id="dil"></tbody></table></div>
+ <div class="bar"><button id="diadd">+ linha</button></div></div></div>
+ <p class="mut" id="dim"></p>
+ <div class="bar"><button class="p" id="difeito">Adicionar à conferência</button><button id="difecha">Fechar</button></div>
+</div></div>
 
 <div id="rc" class="modal" hidden><div class="box">
  <h2 id="rct">Conferir campo</h2><p class="mut" id="rcm"></p>

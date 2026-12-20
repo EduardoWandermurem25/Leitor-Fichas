@@ -2,6 +2,10 @@
 // Não grava nada, não registra conteúdo e só aceita chamadas do seu site com a chave de acesso.
 const igual = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const MAX_B64 = 14e6; // ~10 MB de imagem
+const REGRAS = 'Transcreva exatamente o que está escrito; NÃO complete nem deduza informação ilegível (use null e liste em "ilegivel"); NÃO corrija o CPF para que ele fique válido; nomes brasileiros e estrangeiros são comuns: preserve acentos e não troque um sobrenome raro por um mais comum; "confianca" deve ser honesta; em "nascimento" use DD/MM/AAAA (padrão brasileiro) e em "nascimento_original" a data exatamente como escrita; marque "data_ambigua" se dia e mês puderem ser lidos de outra forma. Ignore cabeçalhos e assinaturas.';
+const PROMPT_FICHA = 'Você lê fichas manuscritas de presença em treinamento, no Brasil. Leia TODAS as linhas de trabalhadores, na ordem em que aparecem, e devolva SOMENTE um array JSON. Cada objeto: {"nome":string|null,"cpf":string|null,"nascimento":string|null,"nascimento_original":string|null,"confianca":{"nome":0-1,"cpf":0-1,"nascimento":0-1},"ilegivel":["nome"|"cpf"|"nascimento"],"alternativas_nome":[até 3],"alternativas_cpf":[até 3],"digitos_duvidosos":[posições de 1 a 11 do CPF],"data_ambigua":boolean,"linha_y":número de 0 a 1000,"caixa":{"nome":[ymin,xmin,ymax,xmax],"cpf":[ymin,xmin,ymax,xmax],"nascimento":[ymin,xmin,ymax,xmax]}}. "caixa" é o retângulo de cada campo, em milésimos da altura e da largura da imagem (0 a 1000), na ordem [ymin, xmin, ymax, xmax]. Regras: ' + REGRAS;
+const ROTULO = { nome: 'NOME completo', cpf: 'CPF (11 dígitos)', nascimento: 'DATA DE NASCIMENTO' };
+const promptCampo = k => 'A imagem é o recorte de um único campo de ' + ROTULO[k] + ' de uma ficha manuscrita. Transcreva exatamente o que está escrito, sem deduzir, completar ou corrigir. Devolva SOMENTE um objeto JSON {"valor":string|null,"confianca":0-1,"ilegivel":boolean,"ambiguos":[{"pos":posição do caractere a partir de 1,"opcoes":[caracteres plausíveis]}]}. ' + (k === 'cpf' ? 'Informe só os dígitos escritos; não ajuste para o CPF ficar válido. ' : k === 'nascimento' ? 'Use DD/MM/AAAA (padrão brasileiro). ' : 'Preserve acentos e sobrenomes incomuns. ') + 'Se o recorte não mostrar o campo, use valor null e ilegivel true.';
 
 export default {
   async fetch(req, env) {
@@ -15,13 +19,27 @@ export default {
     if (!env.ACCESS_TOKEN || !igual(tok, env.ACCESS_TOKEN)) return resp({ erro: 'não autorizado' }, 401);
     const url = new URL(req.url), az = env.AZURE_KEY && env.AZURE_ENDPOINT ? env.AZURE_ENDPOINT.replace(/\/$/, '') : null;
 
-    if (req.method === 'GET' && url.pathname === '/config') return resp({ provedores: [env.GOOGLE_KEY && 'google', az && 'azure'].filter(Boolean) });
+    if (req.method === 'GET' && url.pathname === '/config') return resp({ provedores: [env.GOOGLE_KEY && 'google', az && 'azure', env.GEMINI_KEY && env.GEMINI_MODEL && 'gemini'].filter(Boolean) });
 
-    if (req.method === 'POST' && (url.pathname === '/google' || url.pathname === '/azure')) {
+    if (req.method === 'POST' && (url.pathname === '/google' || url.pathname === '/azure' || url.pathname === '/gemini')) {
       const b64 = await req.text();
       if (b64.length < 100) return resp({ erro: 'imagem ausente' }, 400);
       if (b64.length > MAX_B64) return resp({ erro: 'imagem grande demais' }, 413);
       if (b64.indexOf('"') >= 0 || b64.indexOf('\\') >= 0) return resp({ erro: 'conteúdo inválido' }, 400);
+      if (url.pathname === '/gemini') {
+        if (!env.GEMINI_KEY || !env.GEMINI_MODEL) return resp({ erro: 'provedor não configurado' }, 404);
+        const modo = url.searchParams.get('modo') || 'ficha';
+        if (modo !== 'ficha' && !ROTULO[modo]) return resp({ erro: 'modo inválido' }, 400);
+        const prompt = modo === 'ficha' ? PROMPT_FICHA : promptCampo(modo);
+        const corpo = '{"contents":[{"parts":[{"inline_data":{"mime_type":"image/jpeg","data":"' + b64 + '"}},{"text":' + JSON.stringify(prompt) + '}]}],"generationConfig":{"temperature":0,"responseMimeType":"application/json"}}';
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(env.GEMINI_MODEL) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, body: corpo });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return resp({ erro: 'gemini ' + r.status, msg: String((j.error && j.error.message) || '').slice(0, 160) }, 502);
+        const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+        const texto = partes.map(x => x.text || '').join('');
+        if (!texto) return resp({ erro: 'resposta vazia ou bloqueada' }, 502);
+        return resp({ texto });
+      }
       if (url.pathname === '/google') {
         if (!env.GOOGLE_KEY) return resp({ erro: 'provedor não configurado' }, 404);
         const corpo = '{"requests":[{"image":{"content":"' + b64 + '"},"features":[{"type":"DOCUMENT_TEXT_DETECTION"}],"imageContext":{"languageHints":["pt"]}}]}';

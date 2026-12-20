@@ -3,7 +3,7 @@
 'use strict';
 let historico = () => [];
 const CAMPOS = ["nome", "cpf", "nascimento"], ROT = { nome: "Nome", cpf: "CPF", nascimento: "Nascimento" };
-const FONTES = { google: "Google Vision", azure: "Azure Read", cmp: "Releitura do recorte", re: "Nova análise do recorte" };
+const FONTES = { gemini: "Gemini", google: "Google Vision", azure: "Azure Read", cmp: "Releitura do recorte", re: "Nova análise do recorte" };
 const dig=s=>String(s||"").replace(/\D/g,"");
 const fmtCpf=s=>{const d=dig(s);return d.length===11?d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,"$1.$2.$3-$4"):String(s||"").trim()};
 function cpfOk(s){const d=dig(s);if(d.length!==11||/^(\d)\1+$/.test(d))return false;

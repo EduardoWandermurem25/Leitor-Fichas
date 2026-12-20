@@ -22,7 +22,8 @@ App.aoDesenhar = (f, d) => {
   st.textContent = f.lendo ? 'lendo…' : f.lido ? '✔ lida' : f.proc ? (f.nit != null && f.nit < 25 ? '⚠ borrada?' : '✔ recortada') : f.tentou ? 'recorte manual' : 'original';
   const e = document.createElement('button'); e.textContent = 'Recortar'; e.onclick = () => Editor.abrir(f);
   const l = document.createElement('button'); l.textContent = 'Colunas'; l.title = 'Marcar as colunas de nome, CPF e nascimento nesta foto'; l.onclick = () => Layout.abrir(f);
-  b.append(st, e, l); d.appendChild(b);
+  const t = document.createElement('button'); t.textContent = 'Digitar'; t.title = 'Digitar esta ficha olhando a foto ampliada (sem OCR, sem custo)'; t.onclick = () => digitar(f);
+  b.append(st, e, t, l); d.appendChild(b);
 };
 App.aoRemover = f => { pend.filter(r => r.foto === f.id).forEach(freeRow); pend = pend.filter(r => r.foto !== f.id); desenharPend(); };
 App.aoReceber = async f => {
@@ -31,10 +32,44 @@ App.aoReceber = async f => {
 };
 function freeRow(r) { CAMPOS.forEach(k => r.crops && r.crops[k] && URL.revokeObjectURL(r.crops[k].url)); }
 
+/* ---------- digitação assistida (sem OCR, sem custo, nada sai do computador) ---------- */
+let diF = null;
+const NL = 6;
+function diLinha() {
+  const tr = document.createElement('tr');
+  CAMPOS.forEach(k => { const td = document.createElement('td'), i = document.createElement('input'); i.type = 'text'; i.dataset.k = k; i.autocomplete = 'off'; if (k === 'cpf') i.inputMode = 'numeric';
+    i.addEventListener('change', () => { i.value = FK[k](i.value); diValida(tr); }); td.appendChild(i); tr.appendChild(td); });
+  const m = document.createElement('td'); m.className = 'sg'; tr.appendChild(m); return tr;
+}
+function diValida(tr) {
+  const v = {}; tr.querySelectorAll('input').forEach(i => { v[i.dataset.k] = i.value.trim(); });
+  const vazio = !v.nome && !v.cpf && !v.nascimento; let erro = '';
+  tr.querySelectorAll('input').forEach(i => { const k = i.dataset.k, mau = !vazio && (!v[k] || !validoK(k, v[k])); i.parentNode.className = vazio ? '' : (mau ? 'e' : 'g'); if (mau && !erro) erro = k === 'cpf' ? (v.cpf ? 'CPF inválido' : 'falta o CPF') : k === 'nascimento' ? (v.nascimento ? 'data inválida' : 'falta a data') : (v.nome ? 'nome incompleto' : 'falta o nome'); });
+  tr.lastChild.textContent = erro; return { v, vazio, erro };
+}
+function digitar(f) {
+  diF = f; $('dif').src = (f.proc && f.proc.url) || f.url; $('diz').value = 100; $('dif').style.width = '100%';
+  const tb = $('dil'); tb.textContent = ''; for (let i = 0; i < NL; i++) tb.appendChild(diLinha()); $('dim').textContent = ''; $('di').hidden = false;
+}
+$('diz').oninput = () => { $('dif').style.width = $('diz').value + '%'; };
+$('diadd').onclick = () => $('dil').appendChild(diLinha());
+$('difeito').onclick = () => {
+  const linhas = [...$('dil').children].map(tr => ({ tr, r: diValida(tr) })).filter(x => !x.r.vazio);
+  if (!linhas.length) { $('dim').textContent = 'Digite ao menos uma linha.'; return; }
+  const ruins = linhas.filter(x => x.r.erro); if (ruins.length) { $('dim').textContent = ruins.length + ' linha(s) com problema (em vermelho). Corrija ou apague o conteúdo da linha.'; return; }
+  const base = pend.filter(r => r.foto === diF.id).length;
+  const rows = linhas.map((x, i) => { const r = { foto: diF.id, ficha: diF.ficha, nit: diF.nit, src: { nome: [], cpf: [], nascimento: [] }, box: null, res: { nome: 'digitado', cpf: 'digitado', nascimento: 'digitado' }, log: [{ campo: 'linha', tipo: 'digitada', de: '', para: '', em: Date.now() }], avisos: [], crops: {}, st: {}, n: base + i + 1 };
+    CAMPOS.forEach(k => { r[k] = FK[k](x.r.v[k]); }); consolidar(r); return r; });
+  pend = pend.concat(rows); diF.lido = true; diF.esp = (diF.esp || 0) + rows.length; $('di').hidden = true; App.redesenhar(); desenharPend();
+  msg(rows.length + ' linha(s) digitada(s). Revise e toque em “Confirmar todos sem dúvidas” ou confirme uma a uma.');
+};
+$('difecha').onclick = () => { $('di').hidden = true; };
+$('ldig').onclick = () => { const f = App.fotos.find(x => !x.lido) || App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } digitar(f); };
+
 /* ---------- leitura ---------- */
 async function lerTodas(manual) {
   if (busy) return; const P = provs();
-  if (!P.length) { msg('Em “Configuração da leitura”, informe o servidor e a chave e toque em “Testar conexão”.'); return; }
+  if (!P.length) { msg('Sem leitura automática configurada. Use “Digitar” na foto: a página valida CPF e data enquanto você digita.'); return; }
   const todas = App.fotos.filter(f => !f.lido); if (manual) todas.forEach(f => { if (f.nit != null && f.nit < 25) f.ok = true; });
   const fila = todas.filter(f => f.nit == null || f.nit >= 25 || f.ok), ret = todas.length - fila.length;
   if (!fila.length) { msg(ret ? ret + ' foto(s) parece(m) borrada(s). Refaça a foto ou toque em “Ler fichas” para ler mesmo assim.' : 'Nenhuma foto nova para ler.'); return; }
@@ -168,11 +203,11 @@ const cfg = Leitura.cfg; $('cu').value = cfg.url; $('ct').value = cfg.token; $('
 $('ctest').onclick = async () => {
   cfg.url = $('cu').value; cfg.token = $('ct').value; const out = $('cprov'); out.textContent = ''; $('cst').textContent = 'Testando…';
   try { const ps = await Leitura.testar(); if (!ps.length) { $('cst').textContent = 'Servidor conectado, mas sem provedor configurado.'; return; }
-    ps.forEach((p, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = p; c.checked = true; l.append(c, ' ' + (FONTES[p] || p)); out.appendChild(l); });
+    ps.forEach((p, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = p; c.checked = true; l.append(c, ' ' + (p === 'gemini' ? 'Gemini (somente fichas fictícias)' : FONTES[p] || p)); out.appendChild(l); });
     $('cst').textContent = 'Conectado. Provedores: ' + ps.join(', ') + '.'; }
   catch (e) { $('cst').textContent = 'Falha: ' + (e && e.message || 'sem resposta') + '.'; }
 };
-Leitura.aoUso = u => { $('uso').textContent = 'Chamadas neste mês (só deste navegador): Google ' + (u.google || 0) + ', Azure ' + (u.azure || 0) + '.' + ((u.google || 0) >= 800 ? ' Perto do limite gratuito do Google: confira a cota no console.' : ''); };
+Leitura.aoUso = u => { $('uso').textContent = 'Chamadas neste mês (só deste navegador): Google ' + (u.google || 0) + ', Azure ' + (u.azure || 0) + ', Gemini ' + (u.gemini || 0) + '.' + ((u.google || 0) >= 800 ? ' Perto do limite gratuito do Google: confira a cota no console.' : ''); };
 Leitura.aoUso(Leitura.Uso.ler());
 $('ler').onclick = () => lerTodas(true);
 $('lcal').onclick = () => { const f = App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } Layout.abrir(f); };
