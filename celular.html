@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Leitor de fichas · celular</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; img-src 'self' blob: data:; connect-src https://*.peerjs.com wss://*.peerjs.com; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="estilo.css"></head>
+<body><main>
+<h1>Fotografar fichas</h1>
+<div id="st" class="passo"><b>●</b><span>Conectando ao computador…</span></div>
+<section class="card"><p><label class="btn p">📷 Tirar foto<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="btn">🖼 Da galeria<input id="gal" type="file" accept="image/*" multiple hidden></label></p>
+<p class="mut">Dicas: folha inteira no quadro, boa luz, sem sombra da mão e câmera parada. As fotos vão direto ao computador e não ficam guardadas no celular por esta página.</p>
+<button id="tent" hidden>Tentar conectar de novo</button> <button id="lim">Limpar lista</button><div id="lista" class="lista"></div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.3/dist/peerjs.min.js"></script>
+<script src="app-celular.js"></script></body></html>
