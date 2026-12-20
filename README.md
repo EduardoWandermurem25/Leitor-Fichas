@@ -14,6 +14,16 @@ Site estático, 100% gratuito no GitHub Pages. O computador mostra um QR code; o
 3. Os três passos da tela do computador devem ficar verdes. Tire uma foto: ela deve aparecer no computador.
 4. Repita com o celular **no 4G/5G** e depois **no Wi-Fi** da secretaria. Anote o que funcionou.
 
+## Atualizar o site já publicado
+No repositório, abra a pasta `docs` → **Add file → Upload files**, envie os 5 arquivos (substituindo os antigos) e confirme com **Commit changes**. Espere 1 a 2 minutos e recarregue a página no computador e no celular (no celular, feche e abra a aba).
+
+## Versão 2 (correções do primeiro teste)
+- Envio em partes pequenas com controle de fila, em vez de despejar a foto inteira de uma vez; fotos reduzidas a 2200 px (JPEG 85%) para enviar mais rápido.
+- Se a conexão cair, o celular tenta de novo sozinho (3 vezes) e reenvia as fotos que ainda não foram confirmadas, sem duplicar.
+- O contador de fotos do passo 3 acompanha as remoções.
+- Botão **Nova sessão (novo QR code)** depois de encerrar, sem precisar recarregar a página; as fotos já recebidas continuam na tela.
+- O passo 2 mostra se a conexão é **direta** ou **via retransmissão** (a segunda costuma ser mais lenta).
+
 ## Como a segurança funciona
 - Cada sessão tem um código aleatório de 96 bits no QR e um segredo de 128 bits. Conexão com segredo errado é fechada.
 - Só um celular por vez; a sessão expira após 20 minutos sem atividade; há botão "Encerrar sessão".
