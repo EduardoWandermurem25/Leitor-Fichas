@@ -1,5 +1,16 @@
 # Leitor de fichas · Etapa 2: leitura, conferência e planilha
 
+## Modo sem custo (não precisa de Google, Azure nem Cloudflare)
+Pule o "Passo a passo para ligar a leitura". Receba as fotos, use **Recortar** se quiser melhorar a imagem e clique em **Digitar ficha (sem custo)**: a foto aparece ampliada (com zoom) ao lado de uma tabela. A página formata o que você digita, valida CPF e data na hora e bloqueia duplicados. Depois é só confirmar e exportar o CSV. Nada sai do computador, e não há cadastro em nenhum serviço.
+
+## Teste de qualidade com o Gemini (somente fichas FICTÍCIAS)
+1. Em aistudio.google.com crie uma chave de API (opção "Get API key"). Anote o nome de um modelo "flash" que apareça disponível para você no AI Studio (os nomes mudam com o tempo).
+2. No Worker do Cloudflare, atualize o código com `worker/index.js` e crie: `GEMINI_KEY` (Secret) e `GEMINI_MODEL` (Texto, o nome do modelo).
+3. Envie para `docs` os arquivos `index.html`, `leitura.js`, `planilha.js` e `nucleo.js`.
+4. No site, em **Configuração da leitura → Testar conexão**, aparece "Gemini (somente fichas fictícias)". Marque **"Confirmo que as fichas são fictícias"** (a leitura é bloqueada sem isso).
+5. Peça a 3 ou 4 pessoas para escrever à mão 20 a 30 fichas com nomes e CPFs inventados e guarde o gabarito. Leia as fichas e conte quantos campos precisaram de correção. Para números mais precisos use o benchmark da pasta `leitor-ocr` (`GEMINI_KEY` e `GEMINI_MODEL` no ambiente).
+**Atenção:** nos termos que consultei, o plano gratuito pode usar e revisar o conteúdo enviado. Nunca envie fichas reais por ele.
+
 ## O que mudou
 O site do computador agora: recorta e melhora as fotos (automático ou manual), lê a escrita com Google Vision e/ou Azure por meio do **seu servidor intermediário**, mostra a conferência com validações, e guarda a planilha **neste navegador**, com exportação em CSV. O celular continua só fotografando.
 
