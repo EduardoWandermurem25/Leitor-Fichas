@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Leitor de fichas · computador</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self'; img-src 'self' blob: data:; connect-src https://*.peerjs.com wss://*.peerjs.com; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="estilo.css"></head>
+<body><main>
+<h1>Leitor de fichas · computador</h1>
+<p class="mut">Escaneie o QR code com o celular e fotografe as fichas. As fotos vão direto do celular para esta aba, ficam só na memória e somem ao fechar a página.</p>
+<section class="card"><div class="topo">
+ <div id="qr" aria-label="QR code de pareamento"></div>
+ <div><h2>Conectar o celular</h2>
+  <div id="p1" class="passo"><b>1</b><span>Conectando ao serviço de pareamento…</span></div>
+  <div id="p2" class="passo"><b>2</b><span>Aguardando o celular ler o QR code</span></div>
+  <div id="p3" class="passo"><b>3</b><span>Nenhuma foto recebida ainda</span></div>
+  <p class="mut" id="aviso"></p><button id="cp">Copiar link de pareamento</button> <button id="fim">Encerrar sessão</button></div>
+</div></section>
+<section class="card"><h2>Fotos recebidas (<span id="n">0</span>)</h2><div id="grade" class="grade"></div>
+<p class="mut">Etapa 1: esta versão testa a ligação celular → computador. A leitura por OCR e a planilha são a etapa seguinte.</p></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.3/dist/peerjs.min.js"></script>
+<script src="app-pc.js"></script></body></html>
