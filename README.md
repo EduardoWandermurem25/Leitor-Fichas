@@ -1,28 +1,36 @@
-# Leitor de fichas · Etapa 1: ligação celular → computador por QR code
+# Leitor de fichas · Etapa 2: leitura, conferência e planilha
 
-Site estático, 100% gratuito no GitHub Pages. O computador mostra um QR code; o celular lê, abre a página de câmera e envia as fotos **direto ao computador** (WebRTC, criptografado). Nenhuma foto passa por servidor de arquivos nem é gravada.
+## O que mudou
+O site do computador agora: recorta e melhora as fotos (automático ou manual), lê a escrita com Google Vision e/ou Azure por meio do **seu servidor intermediário**, mostra a conferência com validações, e guarda a planilha **neste navegador**, com exportação em CSV. O celular continua só fotografando.
 
-## Publicar (cerca de 10 minutos)
-1. Crie uma conta gratuita em github.com e um repositório **público** (por exemplo `leitor-fichas`).
-2. Envie para o repositório a **pasta `docs`** com estes arquivos: `index.html`, `celular.html`, `app-pc.js`, `app-celular.js`, `estilo.css`.
-3. No repositório: **Settings → Pages → Build and deployment → Deploy from a branch**, branch `main`, pasta `/docs`, e salve.
-4. Em 1 a 2 minutos o site abre em `https://SEU-USUARIO.github.io/leitor-fichas/`.
+## Arquivos
+Na pasta `docs` do repositório (substitua todos): `index.html`, `estilo.css`, `app-pc.js`, `app-celular.js`, `celular.html`, `nucleo.js`, `editor.js`, `leitura.js`, `layout.js`, `planilha.js`.
+Fora do GitHub Pages (só para o Cloudflare): pasta `worker` (`index.js`, `wrangler.toml`).
 
-## Testar (faça isto antes de qualquer outra etapa)
-1. Abra o site no computador, na rede da secretaria.
-2. Leia o QR code com a câmera do celular e abra o link.
-3. Os três passos da tela do computador devem ficar verdes. Tire uma foto: ela deve aparecer no computador.
-4. Repita com o celular **no 4G/5G** e depois **no Wi-Fi** da secretaria. Anote o que funcionou.
+## Passo a passo para ligar a leitura (gratuito, com limites)
+**A. Chave do Google (OCR).** No Google Cloud Console crie um projeto, ative a **Cloud Vision API** e crie uma **chave de API**. Restrinja a chave à Vision API. A Vision tem cota gratuita mensal, mas o Google pode exigir cadastro de forma de pagamento: confira na tela. **Defina um limite de cota diária** para não haver cobrança surpresa.
+**B. Servidor no Cloudflare.** Crie conta gratuita no Cloudflare, abra **Workers & Pages → Create → Worker**, cole o conteúdo de `worker/index.js` e publique. Em **Settings → Variables and Secrets** crie:
+- `ACCESS_TOKEN`: uma senha longa que você inventa (é a "chave de acesso" digitada no site);
+- `GOOGLE_KEY`: a chave do passo A (como segredo);
+- `ALLOWED_ORIGIN`: `https://eduardowandermurem25.github.io` (como texto);
+- opcionais do Azure: `AZURE_ENDPOINT`, `AZURE_KEY` (segredos) e `AZURE_API_VERSION`.
+**C. No site.** Abra **Configuração da leitura**, informe o endereço do Worker (termina em `.workers.dev`) e a chave de acesso, e toque em **Testar conexão**. Marque os provedores que quiser usar.
 
-## Atualizar o site já publicado
-No repositório, abra a pasta `docs` → **Add file → Upload files**, envie os 5 arquivos (substituindo os antigos) e confirme com **Commit changes**. Espere 1 a 2 minutos e recarregue a página no computador e no celular (no celular, feche e abra a aba).
+## Como funciona a conferência
+- Cada campo recebe cor e pontuação. **Verde** exige pelo menos dois mecanismos diferentes (por exemplo Google e Azure) concordando, validação aprovada e imagem nítida. Com **um só provedor nada fica verde**, e você confirma linha a linha.
+- Mesmo com dois provedores, o **nome** costuma ficar amarelo (não existe validação matemática para nome): confira com a ficha e toque em **Confirmar**.
+- Nada entra na planilha sem a sua confirmação; CPF inválido, data inexistente e CPF repetido bloqueiam.
+- **Ajustar colunas** evita misturar outras colunas da ficha: arraste 4 linhas sobre a foto uma vez.
 
-## Versão 2 (correções do primeiro teste)
-- Envio em partes pequenas com controle de fila, em vez de despejar a foto inteira de uma vez; fotos reduzidas a 2200 px (JPEG 85%) para enviar mais rápido.
-- Se a conexão cair, o celular tenta de novo sozinho (3 vezes) e reenvia as fotos que ainda não foram confirmadas, sem duplicar.
-- O contador de fotos do passo 3 acompanha as remoções.
-- Botão **Nova sessão (novo QR code)** depois de encerrar, sem precisar recarregar a página; as fotos já recebidas continuam na tela.
-- O passo 2 mostra se a conexão é **direta** ou **via retransmissão** (a segunda costuma ser mais lenta).
+## Privacidade e custos
+- A foto vai do celular ao computador direto; do computador ela vai ao **seu Worker**, que a repassa ao Google/Azure. O Worker não grava nada. As empresas dos provedores recebem a imagem: confirme as políticas e a aprovação do SENAI antes de usar com dados reais.
+- A chave de acesso fica só na aba (sessionStorage); a planilha fica no navegador do computador (localStorage). Use o botão de apagar e a retenção.
+- O contador de chamadas mostrado no site é local e aproximado; o valor oficial está no console do provedor.
+
+## Limites desta versão
+- Testado só por simulação (21 verificações da leitura/planilha, 14 do servidor, 16 do núcleo e 19 do pareamento, com respostas fabricadas). **Nunca foi executado contra o Google/Azure reais nem em celular/computador reais**; o recorte de imagem foi validado numericamente com uma imagem sintética, não com fotos reais.
+- A precisão de leitura é **desconhecida** até rodar o benchmark com fichas conferidas (pasta `leitor-ocr`).
+- Não há consulta à Receita Federal nem histórico de leituras nesta versão; os campos são fixos (nome, CPF, nascimento).
 
 ## Como a segurança funciona
 - Cada sessão tem um código aleatório de 96 bits no QR e um segredo de 128 bits. Conexão com segredo errado é fechada.
