@@ -1,22 +1,88 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Leitor de fichas · computador</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self'; img-src 'self' blob: data:; connect-src https://*.peerjs.com wss://*.peerjs.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self'; img-src 'self' blob: data:; connect-src https://*.peerjs.com wss://*.peerjs.com https://*.workers.dev; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="estilo.css"></head>
 <body><main>
 <h1>Leitor de fichas · computador</h1>
-<p class="mut">Escaneie o QR code com o celular e fotografe as fichas. As fotos vão direto do celular para esta aba, ficam só na memória e somem ao fechar a página.</p>
+<p class="mut">Escaneie o QR code com o celular e fotografe as fichas. As fotos vão direto do celular para esta aba. Para ler a escrita, a imagem é enviada ao serviço de OCR configurado (Google ou Azure), por meio do seu servidor intermediário.</p>
+<div id="msg" class="msg"></div>
+
 <section class="card"><div class="topo">
  <div id="qr" aria-label="QR code de pareamento"></div>
- <div><h2>Conectar o celular</h2>
+ <div><h2>1. Conectar o celular</h2>
   <div id="p1" class="passo"><b>1</b><span>Conectando ao serviço de pareamento…</span></div>
   <div id="p2" class="passo"><b>2</b><span>Aguardando o celular ler o QR code</span></div>
   <div id="p3" class="passo"><b>3</b><span>Nenhuma foto recebida ainda</span></div>
   <p class="mut" id="aviso"></p><button id="cp">Copiar link de pareamento</button> <button id="fim">Encerrar sessão</button></div>
 </div></section>
-<section class="card"><h2>Fotos recebidas (<span id="n">0</span>)</h2><div id="grade" class="grade"></div>
-<p class="mut">Etapa 1: esta versão testa a ligação celular → computador. A leitura por OCR e a planilha são a etapa seguinte.</p></section>
+
+<section class="card"><h2>2. Fotos recebidas (<span id="n">0</span>)</h2>
+ <div class="opts"><label><input type="checkbox" id="oauto" checked> Recortar e melhorar automaticamente ao receber</label>
+ <label><input type="checkbox" id="oread"> Ler assim que chegar (usa a cota do provedor)</label></div>
+ <div id="grade" class="grade"></div>
+ <div class="bar"><button class="p" id="ler">Ler fichas</button><button id="lcal">Ajustar colunas</button><span class="mut" id="lst"></span><span class="mut" id="pst"></span></div>
+</section>
+
+<section class="card"><details><summary><b>Configuração da leitura</b></summary>
+ <p class="mut">O servidor intermediário guarda as chaves do Google/Azure. Aqui você só informa o endereço dele e a chave de acesso (a chave de acesso fica só nesta aba).</p>
+ <label class="cmp" for="cu">Endereço do servidor (https://…workers.dev)</label><input type="text" id="cu" autocomplete="off">
+ <label class="cmp" for="ct">Chave de acesso</label><input type="password" id="ct" autocomplete="off">
+ <div class="bar"><button id="ctest">Testar conexão</button><span class="mut" id="cst"></span></div>
+ <div id="cprov" class="opts"></div>
+ <div class="opts"><label><input type="checkbox" id="cauto"> Reler automaticamente os campos duvidosos (gasta mais chamadas)</label></div>
+ <p class="mut" id="uso"></p>
+</details></section>
+
+<section class="card" id="rev" hidden><h2>3. Conferência</h2>
+ <p class="mut">Verde: leituras concordam e as validações passam. Amarelo: dúvida ou apenas um mecanismo de leitura. Vermelho: inválido, ilegível ou sem evidência. <b>Nada vai para a planilha sem a sua confirmação.</b></p>
+ <p class="mut" id="rsum"></p>
+ <div class="scroll"><table><thead><tr><th>Nome</th><th>CPF</th><th>Nascimento</th><th></th></tr></thead><tbody id="pend"></tbody></table></div>
+ <div id="rep" class="mut"></div>
+ <label class="opts"><input type="checkbox" id="odup"> Permitir CPFs que já estão na planilha (outro treinamento)</label>
+ <div class="bar"><button id="cfall">Confirmar todos sem dúvidas</button><button class="p" id="send">Adicionar à planilha</button><button id="clr">Descartar</button></div>
+</section>
+
+<section class="card"><h2>4. Planilha (<span id="cnt">0</span>)</h2>
+ <p class="mut">Os registros ficam só neste navegador, neste computador. Exporte o CSV e apague quando não precisar mais.</p>
+ <div class="bar"><label class="mut" for="flt">Mostrar:</label><select id="flt"><option value="">Todos</option><option value="alerta">Com alerta</option><option value="corr">Corrigidos por pessoa</option></select></div>
+ <div class="scroll"><table><thead><tr><th>Nome</th><th>CPF</th><th>Nascimento</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+ <div class="bar"><button class="p" id="csv">Baixar CSV (Excel)</button><button id="copy">Copiar para colar no Excel</button><button id="apag">Apagar toda a planilha</button></div>
+ <div class="bar"><span class="mut">Apagar registros com mais de</span><select id="ret"><option value="30">30 dias</option><option value="60">60 dias</option><option value="90" selected>90 dias</option><option value="180">180 dias</option></select><button id="retb">Apagar registros antigos</button></div>
+</section>
+<p class="mut foot">Dados pessoais (LGPD): compartilhe o acesso apenas com quem precisa e apague os registros quando não forem mais necessários.</p>
 </main>
+
+<div id="rc" class="modal" hidden><div class="box">
+ <h2 id="rct">Conferir campo</h2><p class="mut" id="rcm"></p>
+ <img id="rci" class="rci" alt="Recorte ampliado do campo" hidden>
+ <details><summary>Ver ficha inteira</summary><img id="rcf" class="rcf" alt="Ficha inteira"></details>
+ <div class="scroll"><table><thead><tr><th>Fonte</th><th>Leitura</th><th>Confiança</th></tr></thead><tbody id="rcl"></tbody></table></div>
+ <p class="mut" id="rcmot"></p><div id="rca" class="mut"></div>
+ <label class="cmp" for="rcv">Corrigir manualmente</label><input type="text" id="rcv" autocomplete="off"><p class="mut" id="rce"></p>
+ <div class="bar"><button class="p" id="rcap">Aplicar texto digitado</button><button id="rcac">Aceitar leitura atual</button><button id="rcil">Marcar ilegível</button><button id="rcre">Solicitar nova análise</button></div>
+ <div class="bar"><button id="rcpv">← Anterior</button><button id="rcnx">Próximo →</button><button id="rcfe">Fechar</button></div>
+</div></div>
+
+<div id="ed" class="modal" hidden><div class="box wide">
+ <h2>Recortar e melhorar</h2><p class="mut" id="enote"></p>
+ <div class="ecv"><canvas id="ec"></canvas></div>
+ <div class="bar"><button id="erot">⟳ Girar</button><button id="eprev">👁 Prévia</button><button id="eauto">Detectar bordas</button>
+  <select id="emode"><option value="enh">Mágica (recomendada)</option><option value="bw">Documento P&amp;B</option><option value="gray">Tons de cinza nítidos</option><option value="org">Somente recortar</option></select></div>
+ <div class="bar"><button class="p" id="eok">Usar foto</button><button id="ecan">Fechar</button></div>
+</div></div>
+
+<div id="lay" class="modal" hidden><div class="box wide">
+ <h2>Marcar as colunas</h2><p class="mut">Arraste as 4 linhas azuis: nome entre a 1ª e a 2ª, CPF entre a 2ª e a 3ª, nascimento entre a 3ª e a 4ª. Isso evita misturar outras colunas da ficha.</p>
+ <div class="ecv"><canvas id="lc"></canvas></div>
+ <div class="bar"><button class="p" id="lsave">Salvar colunas</button><button id="lauto">Usar detecção automática</button><button id="lfe">Fechar</button></div>
+</div></div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.3/dist/peerjs.min.js"></script>
-<script src="app-pc.js"></script></body></html>
+<script src="nucleo.js"></script>
+<script src="app-pc.js"></script>
+<script src="editor.js"></script>
+<script src="leitura.js"></script>
+<script src="layout.js"></script>
+<script src="planilha.js"></script></body></html>

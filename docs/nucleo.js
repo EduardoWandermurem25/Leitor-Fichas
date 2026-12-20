@@ -79,6 +79,7 @@ function consolidar(r){r.alt={};r.ev={cpf:[]};
   sc=Math.max(0,Math.min(100,sc));
   let niv=(!val||!ok.length||sc<35)?"r":(motores>=2&&top.length===n&&strict&&!ileg.length&&!amb&&!dois&&!estr&&!borr&&sc>=80)?"g":"y";
   const auto=niv;
+  if(niv==="y"&&!mot.length)mot.push("Pontuação "+sc+" (verde exige 80 ou mais): confira com a ficha.");
   if(hum){niv=(hum==="ilegivel"||!val)?"r":"g";mot.unshift(hum==="ilegivel"?"Marcado como ilegível por uma pessoa.":"Conferido por uma pessoa ("+hum+").")}
   r.st[k]={nivel:niv,score:sc,motivos:mot,humano:!!hum,auto};
   const alt=[],add=(x,why)=>{x=FK[k](x||"");if(x&&x!==v&&!alt.some(a=>a.v===x)&&(k!=="cpf"||cpfOk(x))&&(k!=="nascimento"||dataOk(x)))alt.push({v:x,why})};

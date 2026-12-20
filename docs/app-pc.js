@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
   const MAX_FOTOS = 50, MAX_BYTES = 15 * 1024 * 1024, VALE_MS = 20 * 60 * 1000;
-  const fotos = [], vistos = new Set();
+  const fotos = [], vistos = new Set(), App = window.AppFotos = { fotos, aoDesenhar: null, redesenhar: () => desenhar() };
   let ID, TOKEN, peer = null, conn = null, atividade = Date.now(), relogio = null, ativa = false, rx = null;
   const passo = (id, estado, txt) => { const e = $(id); e.className = 'passo ' + estado; e.querySelector('span').textContent = txt; };
   const igual = (a, b) => { if (typeof a !== 'string' || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
@@ -16,8 +16,8 @@
       const d = document.createElement('div'); d.className = 'foto';
       const im = document.createElement('img'); im.src = f.url; im.alt = 'Foto ' + (i + 1);
       const b = document.createElement('div'), a = document.createElement('a'); a.href = f.url; a.download = 'ficha-' + (i + 1) + '.jpg'; a.textContent = 'Baixar';
-      const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Remover'; x.onclick = () => { URL.revokeObjectURL(f.url); fotos.splice(fotos.indexOf(f), 1); desenhar(); };
-      b.append(a, x); d.append(im, b); g.appendChild(d);
+      const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Remover'; x.onclick = () => { URL.revokeObjectURL(f.url); if (f.proc) URL.revokeObjectURL(f.proc.url); fotos.splice(fotos.indexOf(f), 1); if (App.aoRemover) App.aoRemover(f); desenhar(); };
+      b.append(a, x); d.append(im, b); g.appendChild(d); if (App.aoDesenhar) App.aoDesenhar(f, d, i);
     });
     passo('p3', fotos.length ? 'ok' : '', fotos.length ? fotos.length + ' foto(s) recebida(s)' : 'Nenhuma foto recebida ainda');
   }
@@ -38,7 +38,7 @@
       } else if (m.t === 'fim') {
         if (!rx || rx.ignorar || rx.id !== m.id) return;
         if (rx.recebido !== rx.tam) { env(c, { t: 'erro', id: rx.id, motivo: 'transferência incompleta' }); rx = null; desenhar(); return; }
-        fotos.push({ id: rx.id, url: URL.createObjectURL(new Blob(rx.partes, { type: rx.tipo })), tam: rx.tam }); vistos.add(rx.id);
+        { const blob = new Blob(rx.partes, { type: rx.tipo }), f = { id: rx.id, ficha: 'F' + Date.now().toString(36).toUpperCase().slice(-5) + fotos.length, blob, url: URL.createObjectURL(blob), tam: rx.tam }; fotos.push(f); vistos.add(rx.id); if (App.aoReceber) setTimeout(() => App.aoReceber(f), 0); }
         env(c, { t: 'ok', id: rx.id, ms: Date.now() - rx.t0 }); rx = null; desenhar();
       }
       return;

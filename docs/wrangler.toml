@@ -1,0 +1,10 @@
+name = "leitor-fichas-ocr"
+main = "index.js"
+compatibility_date = "2024-09-23"
+
+[vars]
+# Endereço exato do seu site no GitHub Pages (sem barra no final e sem o nome do repositório)
+ALLOWED_ORIGIN = "https://eduardowandermurem25.github.io"
+
+[observability]
+enabled = false
