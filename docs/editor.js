@@ -58,9 +58,9 @@ $('eprev').onclick = prevE;
 $('emode').onchange = () => { if (E.prev) { E.prev = false; prevE(); } };
 $('ecan').onclick = () => { $('ed').hidden = true; E.alvo = null; };
 $('eok').onclick = async () => {
-  const b = $('eok'); b.disabled = true; b.textContent = 'Processando…'; await new Promise(r => setTimeout(r, 30));
+  const b = $('eok'); b.disabled = true; b.classList.add('load'); await new Promise(r => setTimeout(r, 30));
   try { await processar(E.alvo, $('emode').value, E.pts.map(p => p.slice()), E.src); $('ed').hidden = true; } catch (e) { $('enote').textContent = 'Não foi possível processar a imagem.'; }
-  b.disabled = false; b.textContent = 'Usar foto';
+  b.disabled = false; b.classList.remove('load');
 };
 window.Editor = { abrir, auto };
 })();

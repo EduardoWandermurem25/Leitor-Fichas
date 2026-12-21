@@ -8,8 +8,25 @@ let pend = [], saved = carregar(), busy = false;
 function carregar() { try { return JSON.parse(localStorage.getItem('reg.v1') || '[]'); } catch (e) { return []; } }
 function gravar() { try { localStorage.setItem('reg.v1', JSON.stringify(saved)); } catch (e) { msg('Não foi possível gravar no navegador. Exporte o CSV agora.'); } }
 N.setHistorico(() => saved);
-function ver(el) { if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-function msg(t) { const m = $('msg'); m.textContent = t || ''; m.classList.toggle('on', !!t); }
+function icone(n) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.appendChild(u); return s; }
+function rotulo(b, t) { const n = [...b.childNodes].find(x => x.nodeType === 3); if (n) n.textContent = ' ' + t; else b.append(' ' + t); }
+function msg(t, tipo) { // aviso visível (toast) + região ARIA para leitores de tela
+  $('msg').textContent = t || ''; if (!t) return;
+  tipo = tipo || (/^(Erro|Não foi possível|Falha|Nenhum|Sem leitura|Valor vazio|Escolha|Digite|Receba|Marque)/.test(t) ? 'erro' : 'info');
+  const d = document.createElement('div'); d.className = 'toast ' + tipo; d.appendChild(icone({ ok: 'check', erro: 'alert', info: 'info' }[tipo] || 'info')); const x = document.createElement('span'); x.textContent = t; d.appendChild(x);
+  d.onclick = () => d.remove(); const c = $('toasts'); c.appendChild(d); setTimeout(() => d.remove(), tipo === 'erro' ? 9000 : 5500); while (c.children.length > 4) c.firstChild.remove();
+}
+const VISTAS = { fotos: ['Fotos', 'Conecte o celular e receba as fichas.'], conferencia: ['Conferência', 'Confira cada linha antes de ela entrar em uma lista.'], listas: ['Listas', 'Crie listas, adicione pessoas e exporte em CSV.'], config: ['Configuração', 'Leitura automática, dados e privacidade.'] };
+function irPara(v) {
+  document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== v; }); document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === v));
+  $('vtit').textContent = VISTAS[v][0]; $('vsub').textContent = VISTAS[v][1]; window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-nav]').forEach(b => { b.onclick = () => irPara(b.dataset.nav); });
+function ver() { irPara('conferencia'); }
+let cfCb = null;
+function confirmar(titulo, texto, ok, cb) { $('cft').textContent = titulo; $('cfx').textContent = texto; $('cfok').textContent = ok || 'Confirmar'; cfCb = cb; $('cf').hidden = false; }
+$('cfok').onclick = () => { $('cf').hidden = true; const f = cfCb; cfCb = null; if (f) f(); };
+$('cfno').onclick = () => { $('cf').hidden = true; cfCb = null; };
 const provs = () => [...document.querySelectorAll('#cprov input:checked')].map(i => i.value);
 function marcarDif(el,x,ref){x=String(x||"");ref=String(ref||"");const n=x.length,m=ref.length,eq=(a,b)=>a.toLowerCase()===b.toLowerCase(),d=Array.from({length:n+1},()=>new Array(m+1).fill(0));
  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)d[i][j]=eq(x[i],ref[j])?d[i+1][j+1]+1:Math.max(d[i+1][j],d[i][j+1]);
@@ -62,7 +79,7 @@ $('difeito').onclick = () => {
   const rows = linhas.map((x, i) => { const r = { foto: diF.id, ficha: diF.ficha, nit: diF.nit, src: { nome: [], cpf: [], nascimento: [] }, box: null, res: { nome: 'digitado', cpf: 'digitado', nascimento: 'digitado' }, log: [{ campo: 'linha', tipo: 'digitada', de: '', para: '', em: Date.now() }], avisos: [], crops: {}, st: {}, n: base + i + 1 };
     CAMPOS.forEach(k => { r[k] = FK[k](x.r.v[k]); }); consolidar(r); return r; });
   pend = pend.concat(rows); diF.lido = true; diF.esp = (diF.esp || 0) + rows.length; $('di').hidden = true; App.redesenhar(); desenharPend();
-  msg(rows.length + ' linha(s) digitada(s). Revise e toque em “Confirmar todos sem dúvidas” ou confirme uma a uma.'); ver($('rev'));
+  msg(rows.length + ' linha(s) digitada(s). Revise e toque em “Confirmar todos sem dúvidas” ou confirme uma a uma.', 'ok'); ver();
 };
 $('difecha').onclick = () => { $('di').hidden = true; };
 $('ldig').onclick = () => { const f = App.fotos.find(x => !x.lido) || App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } digitar(f); };
@@ -74,7 +91,7 @@ async function lerTodas(manual) {
   const todas = App.fotos.filter(f => !f.lido); if (manual) todas.forEach(f => { if (f.nit != null && f.nit < 25) f.ok = true; });
   const fila = todas.filter(f => f.nit == null || f.nit >= 25 || f.ok), ret = todas.length - fila.length;
   if (!fila.length) { msg(ret ? ret + ' foto(s) parece(m) borrada(s). Refaça a foto ou toque em “Ler fichas” para ler mesmo assim.' : 'Nenhuma foto nova para ler.'); return; }
-  busy = true; desenharPend(); let falhou = false;
+  busy = true; desenharPend(); let falhou = false; $('ler').classList.add('load'); $('ler').disabled = true;
   for (let n = 0; n < fila.length; n++) {
     const f = fila[n]; f.lendo = true; App.redesenhar(); msg('Lendo foto ' + (n + 1) + ' de ' + fila.length + '…');
     try {
@@ -84,8 +101,8 @@ async function lerTodas(manual) {
     } catch (e) { falhou = true; msg('Erro na leitura: ' + (e && e.message || 'tente de novo') + '.'); }
     f.lendo = false; App.redesenhar(); desenharPend();
   }
-  busy = false; desenharPend();
-  if (!falhou) { msg(pend.length ? pend.length + ' linha(s) lida(s). Confira cada uma na seção 3 antes de adicionar à planilha.' : 'Nenhuma linha encontrada. Ajuste as colunas, refaça a foto ou use “Digitar ficha”.'); if (pend.length) ver($('rev')); }
+  busy = false; $('ler').classList.remove('load'); $('ler').disabled = false; desenharPend();
+  if (!falhou) { msg(pend.length ? pend.length + ' linha(s) lida(s). Confira cada uma na seção 3 antes de adicionar à planilha.' : 'Nenhuma linha encontrada. Ajuste as colunas, refaça a foto ou use “Digitar ficha”.'); if (pend.length) ver(); }
 }
 async function relerDuvidosos(rows, prov) {
   let n = 0;
@@ -105,6 +122,7 @@ function cellP(r, k) {
   i.addEventListener('change', () => { if (!aplicar(r, k, i.value.trim(), 'manual')) i.value = r[k] || ''; });
   const sm = document.createElement('small'); sm.textContent = s.score + ' · ' + { g: 'verde', y: 'amarelo', r: 'vermelho' }[s.nivel] + (s.humano ? ' · conferido' : ''); td.append(i, sm); return td;
 }
+function icBtn(nome, title, fn) { const b = document.createElement('button'); b.className = 'ic'; b.title = title; b.setAttribute('aria-label', title); b.appendChild(icone(nome)); b.onclick = fn; return b; }
 function btn(t, cls, fn, title) { const b = document.createElement('button'); b.textContent = t; if (cls) b.className = cls; if (title) b.title = title; b.onclick = fn; return b; }
 function desenharPend() {
   const tb = $('pend'); tb.textContent = '';
@@ -115,16 +133,17 @@ function desenharPend() {
       if (pendBloq(r)) td.appendChild(btn('Resolver', temVermelho(r) ? 'p' : '', () => abrirRC(r, CAMPOS.find(k => r.st[k].nivel === 'r') || CAMPOS.find(k => r.st[k].nivel !== 'g'))));
       if (!temVermelho(r)) td.appendChild(btn('Confirmar', 'p', () => confirmarLinha(r), 'Conferi com a ficha: aceito os campos como estão'));
     }
-    td.appendChild(btn('✕', '', () => { const ff = App.fotos.find(x => x.id === r.foto); if (ff) ff.rem = (ff.rem || 0) + 1; freeRow(r); pend.splice(idx, 1); desenharPend(); }, 'Remover linha'));
+    td.appendChild(icBtn('trash', 'Remover linha', () => { const ff = App.fotos.find(x => x.id === r.foto); if (ff) ff.rem = (ff.rem || 0) + 1; freeRow(r); pend.splice(idx, 1); desenharPend(); }));
     tr.appendChild(td); tb.appendChild(tr);
     if (r.avisos.length) { const t2 = document.createElement('tr'), c = document.createElement('td'); c.colSpan = 4; c.className = 'sg'; c.textContent = '⚠ ' + r.avisos.join(' '); t2.appendChild(c); tb.appendChild(t2); }
   });
   const pr = pend.filter(r => r.conf && !pendBloq(r)).length, aw = pend.filter(r => !pendBloq(r) && !r.conf).length, bl = pend.length - pr - aw;
   $('rsum').textContent = pend.length ? pr + ' confirmada(s) · ' + aw + ' sem dúvidas aguardando confirmação · ' + bl + ' para resolver' : '';
-  $('cfall').disabled = !aw; $('send').textContent = pr ? 'Adicionar ' + pr + ' à planilha' : 'Adicionar à planilha'; $('send').disabled = !pr || busy; $('rev').hidden = !pend.length;
+  $('cfall').disabled = !aw; rotulo($('send'), pr ? 'Adicionar ' + pr + ' à lista' : 'Adicionar à lista'); $('send').disabled = !pr || busy; $('rev').hidden = !pend.length; $('revvazio').hidden = !!pend.length;
+  document.querySelectorAll('.nbadge').forEach(e => { e.hidden = !pend.length; e.textContent = pend.length; });
 }
 $('cfall').onclick = () => { let n = 0; pend.forEach(r => { if (!pendBloq(r) && !r.conf) { r.conf = true; r.log.push({ campo: 'linha', tipo: 'confirmada', de: '', para: '', em: Date.now() }); n++; } }); desenharPend(); msg(n + ' registro(s) confirmado(s). Confirme apenas o que você conferiu com a ficha.'); };
-$('clr').onclick = () => { pend.forEach(freeRow); pend = []; desenharPend(); msg(''); };
+$('clr').onclick = () => { if (!pend.length) return; confirmar('Descartar conferência', 'As ' + pend.length + ' linha(s) em conferência serão descartadas. As fotos continuam na tela.', 'Descartar', () => { pend.forEach(freeRow); pend = []; App.fotos.forEach(f => { f.lido = false; }); App.redesenhar(); desenharPend(); msg('Conferência descartada.', 'info'); }); };
 
 /* ---------- central de divergências ---------- */
 let rcR = null, rcK = null;
@@ -151,18 +170,65 @@ $('rcre').onclick = async () => { const b = $('rcre'); b.disabled = true; b.text
   b.disabled = false; b.textContent = 'Solicitar nova análise'; };
 $('rcpv').onclick = () => rcNext(-1); $('rcnx').onclick = () => rcNext(1); $('rcfe').onclick = () => { $('rc').hidden = true; };
 
+/* ---------- listas ---------- */
+const lerListas = () => { try { const a = JSON.parse(localStorage.getItem('listas.v1') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+let listas = lerListas(), sel = localStorage.getItem('lista.sel') || '';
+if (!listas.length) listas = [{ id: hex(4), nome: 'Geral', criada: Date.now() }];
+saved.forEach(r => { if (!r.lista) r.lista = listas[0].id; });
+if (!listas.some(l => l.id === sel)) sel = listas[0].id;
+function gravarListas() { try { localStorage.setItem('listas.v1', JSON.stringify(listas)); localStorage.setItem('lista.sel', sel); } catch (e) { msg('Não foi possível gravar as listas neste navegador.', 'erro'); } }
+const listaAtual = () => listas.find(l => l.id === sel) || listas[0], contagem = id => saved.filter(r => r.lista === id).length;
+const plural = n => n + (n === 1 ? ' pessoa' : ' pessoas');
+let nlModo = 'nova', nlCb = null;
+function abrirNL(modo, cb) { nlModo = modo; nlCb = cb || null; $('nlt').textContent = modo === 'nova' ? 'Nova lista' : 'Renomear lista'; $('nlnome').value = modo === 'nova' ? '' : listaAtual().nome; $('nle').textContent = ''; $('nl').hidden = false; $('nlnome').focus(); }
+function validarNome(n, ignorar) { n = n.trim().replace(/\s+/g, ' '); if (!n) return ['', 'Digite um nome para a lista.']; if (n.length > 60) return ['', 'O nome pode ter no máximo 60 caracteres.']; if (listas.some(l => l.id !== ignorar && norm(l.nome) === norm(n))) return ['', 'Já existe uma lista com esse nome.']; return [n, '']; }
+$('nlok').onclick = () => {
+  const [n, e] = validarNome($('nlnome').value, nlModo === 'renomear' ? sel : null); if (e) { $('nle').textContent = e; return; }
+  if (nlModo === 'nova') { const l = { id: hex(4), nome: n, criada: Date.now() }; listas.push(l); sel = l.id; msg('Lista “' + n + '” criada.', 'ok'); } else { listaAtual().nome = n; msg('Lista renomeada para “' + n + '”.', 'ok'); }
+  gravarListas(); $('nl').hidden = true; desenharListas(); desenharSalvos(); preencherDest(); if (nlCb) nlCb(listaAtual());
+};
+$('nlnome').addEventListener('keydown', e => { if (e.key === 'Enter') $('nlok').click(); });
+$('nlcan').onclick = () => { $('nl').hidden = true; };
+$('lnova').onclick = () => abrirNL('nova'); $('lren').onclick = () => abrirNL('renomear');
+$('ldel').onclick = () => { const l = listaAtual(), n = contagem(l.id);
+  confirmar('Excluir lista', 'A lista “' + l.nome + '”' + (n ? ' e ' + (n === 1 ? 'a pessoa dela serão apagadas' : 'as ' + n + ' pessoas dela serão apagadas') : ' será apagada') + ' deste navegador. Esta ação não pode ser desfeita.', 'Excluir', () => {
+    saved = saved.filter(r => r.lista !== l.id); listas = listas.filter(x => x.id !== l.id); if (!listas.length) listas = [{ id: hex(4), nome: 'Geral', criada: Date.now() }]; sel = listas[0].id;
+    gravar(); gravarListas(); desenharListas(); desenharSalvos(); preencherDest(); msg('Lista “' + l.nome + '” excluída.', 'ok'); }); };
+function preencherDest(manter) {
+  const s = $('dest'), atual = manter || s.value || sel; s.textContent = '';
+  listas.forEach(l => { const o = document.createElement('option'); o.value = l.id; o.textContent = l.nome + ' (' + contagem(l.id) + ')'; s.appendChild(o); });
+  const n = document.createElement('option'); n.value = '__nova'; n.textContent = '＋ Nova lista…'; s.appendChild(n); s.value = listas.some(l => l.id === atual) ? atual : sel;
+}
+$('dest').onchange = () => { if ($('dest').value === '__nova') { const antes = sel; abrirNL('nova', l => preencherDest(l.id)); preencherDest(antes); } };
+function desenharListas() {
+  const c = $('lcards'); c.textContent = '';
+  listas.forEach(l => { const b = document.createElement('button'); b.className = 'lcard' + (l.id === sel ? ' on' : ''); const t = document.createElement('b'), s2 = document.createElement('span'); t.textContent = l.nome; s2.textContent = plural(contagem(l.id)); b.append(t, s2);
+    b.onclick = () => { sel = l.id; gravarListas(); desenharListas(); desenharSalvos(); }; c.appendChild(b); });
+}
+/* adicionar pessoa manualmente */
+function abrirPP() { $('ppl').textContent = 'Lista: ' + listaAtual().nome; ['ppn', 'ppc', 'ppd'].forEach(i => { $(i).value = ''; }); $('ppe').textContent = ''; $('pp').hidden = false; $('ppn').focus(); }
+[['ppn', 'nome'], ['ppc', 'cpf'], ['ppd', 'nascimento']].forEach(([id, k]) => $(id).addEventListener('change', () => { $(id).value = FK[k]($(id).value); }));
+$('ppok').onclick = () => {
+  const v = { nome: FK.nome($('ppn').value), cpf: FK.cpf($('ppc').value), nascimento: FK.nascimento($('ppd').value) }, mau = CAMPOS.find(k => !v[k] || !validoK(k, v[k]));
+  if (mau) { $('ppe').textContent = { nome: 'Digite o nome completo (nome e sobrenome).', cpf: 'CPF inválido ou incompleto.', nascimento: 'Data inválida. Use DD/MM/AAAA.' }[mau]; return; }
+  if (saved.some(r => r.lista === sel && dig(r.cpf) === dig(v.cpf))) { $('ppe').textContent = 'Este CPF já está nesta lista.'; return; }
+  saved.push({ id: hex(8), lista: sel, nome: v.nome, cpf: v.cpf, nascimento: v.nascimento, em: Date.now(), ficha: 'manual', linha: null });
+  gravar(); $('pp').hidden = true; desenharListas(); desenharSalvos(); preencherDest(); msg(v.nome + ' foi adicionada(o) à lista “' + listaAtual().nome + '”.', 'ok');
+};
+$('ppcan').onclick = () => { $('pp').hidden = true; }; $('ladd').onclick = abrirPP;
+
 /* ---------- verificação final e planilha ---------- */
 function verificar() {
-  const prontas = [], bloq = [], avisos = [], idx = {}, sv = {}, perm = $('odup').checked;
-  pend.forEach(r => { const d = dig(r.cpf); if (d) (idx[d] = idx[d] || []).push(r); }); saved.forEach(r => { sv[dig(r.cpf)] = r; });
+  const dest = $('dest').value && $('dest').value !== '__nova' ? $('dest').value : sel, prontas = [], bloq = [], avisos = [], idx = {}, sv = {}, perm = $('odup').checked;
+  pend.forEach(r => { const d = dig(r.cpf); if (d) (idx[d] = idx[d] || []).push(r); }); saved.filter(r => r.lista === dest).forEach(r => { sv[dig(r.cpf)] = r; });
   pend.forEach(r => {
     const mot = []; if (!r.conf) mot.push('aguardando sua confirmação visual');
     CAMPOS.forEach(k => { if (!r[k]) mot.push(ROT[k] + ' vazio'); else if (!validoK(k, r[k])) mot.push(ROT[k] + ' inválido'); if (r.st[k].nivel !== 'g') mot.push(ROT[k] + ' precisa de conferência'); });
     const d = dig(r.cpf);
-    if (d && idx[d].length > 1) mot.push('CPF repetido nesta lista');
-    if (d && idx[d].some(x => x !== r && norm(x.nome) !== norm(r.nome))) mot.push('mesmo CPF com nomes diferentes nesta lista');
-    if (d && sv[d] && !perm) mot.push('CPF já está na planilha');
-    if (d && sv[d] && norm(sv[d].nome) !== norm(r.nome)) mot.push('mesmo CPF com outro nome na planilha');
+    if (d && idx[d].length > 1) mot.push('CPF repetido nesta conferência');
+    if (d && idx[d].some(x => x !== r && norm(x.nome) !== norm(r.nome))) mot.push('mesmo CPF com nomes diferentes nesta conferência');
+    if (d && sv[d] && !perm) mot.push('CPF já está na lista de destino');
+    if (d && sv[d] && norm(sv[d].nome) !== norm(r.nome)) mot.push('mesmo CPF com outro nome na lista de destino');
     r.bloq = [...new Set(mot)]; (r.bloq.length ? bloq : prontas).push(r);
   });
   App.fotos.filter(f => f.lido && f.rem).forEach(f => avisos.push('Ficha ' + f.ficha + ': ' + f.rem + ' linha(s) lida(s) foram removidas manualmente.'));
@@ -172,46 +238,56 @@ function mostrarRel(V) { const el = $('rep'); el.textContent = ''; if (!V.bloq.l
   V.bloq.forEach(r => { const li = document.createElement('li'); li.textContent = 'Ficha ' + r.ficha + ', linha ' + r.n + ': ' + r.bloq.join('; ') + '.'; ul.appendChild(li); });
   V.avisos.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }); el.appendChild(ul); }
 $('send').onclick = () => {
-  const V = verificar(); mostrarRel(V); if (!V.prontas.length) { msg('Nenhum registro está pronto. Veja o relatório de verificação.'); return; }
-  V.prontas.forEach(r => { saved.push({ id: hex(8), nome: r.nome, cpf: r.cpf, nascimento: r.nascimento, em: Date.now(), ficha: r.ficha, linha: r.n, orig: r.orig, nv0: r.nv0, res: r.res, log: r.log.slice(-20) }); freeRow(r); });
-  pend = pend.filter(r => !V.prontas.includes(r)); gravar(); desenharPend(); desenharSalvos(); mostrarRel(verificar());
-  msg(V.prontas.length + ' registro(s) adicionado(s) à planilha. Pendentes: ' + pend.length + '.');
+  const V = verificar(); mostrarRel(V); if (!V.prontas.length) { msg('Nenhum registro está pronto. Veja o relatório de verificação.', 'erro'); return; }
+  const dest = $('dest').value && $('dest').value !== '__nova' ? $('dest').value : sel, L = listas.find(l => l.id === dest) || listaAtual();
+  V.prontas.forEach(r => { saved.push({ id: hex(8), lista: L.id, nome: r.nome, cpf: r.cpf, nascimento: r.nascimento, em: Date.now(), ficha: r.ficha, linha: r.n, orig: r.orig, nv0: r.nv0, res: r.res, log: r.log.slice(-20) }); freeRow(r); });
+  pend = pend.filter(r => !V.prontas.includes(r)); sel = L.id; gravar(); gravarListas(); desenharPend(); desenharListas(); desenharSalvos(); preencherDest(); mostrarRel(verificar());
+  msg(plural(V.prontas.length) + ' adicionada(s) à lista “' + L.nome + '”.' + (pend.length ? ' Ainda em conferência: ' + pend.length + '.' : ''), 'ok');
 };
 const FILT = r => { const v = $('flt').value; return v === 'alerta' ? (!cpfOk(r.cpf) || !dataOk(r.nascimento)) : v === 'corr' ? !!(r.orig && CAMPOS.some(k => r[k] !== r.orig[k])) : true; };
 function desenharSalvos() {
-  const tb = $('rows'); tb.textContent = ''; $('cnt').textContent = saved.length;
-  if (!saved.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 4; td.className = 'empty'; td.textContent = 'Nenhum registro ainda.'; return; }
-  const cont = {}; saved.forEach(r => { const d = dig(r.cpf); cont[d] = (cont[d] || 0) + 1; });
-  saved.filter(FILT).forEach(r => {
-    const tr = tb.insertRow(); tr.title = r.ficha ? 'Ficha ' + r.ficha + ' · linha ' + r.linha : '';
+  const L = listaAtual(), todos = saved.filter(r => r.lista === L.id), tb = $('rows'); tb.textContent = ''; $('ltit').textContent = L.nome; $('cnt').textContent = todos.length;
+  $('lvazio').hidden = todos.length > 0; $('rows').parentNode.hidden = !todos.length; $('csv').disabled = $('copy').disabled = !todos.length;
+  const cont = {}; todos.forEach(r => { const d = dig(r.cpf); cont[d] = (cont[d] || 0) + 1; });
+  const vis = todos.filter(FILT); if (todos.length && !vis.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 4; td.className = 'empty'; td.textContent = 'Nenhuma pessoa corresponde a este filtro.'; }
+  vis.forEach(r => {
+    const tr = tb.insertRow(); tr.title = r.ficha ? (r.ficha === 'manual' ? 'Adicionada manualmente' : 'Ficha ' + r.ficha + ' · linha ' + r.linha) : '';
     CAMPOS.forEach(k => { const td = tr.insertCell(); td.dataset.l = ROT[k]; const i = document.createElement('input'); i.type = 'text'; i.value = r[k] || '';
       const cls = () => { td.className = (k === 'cpf' && !cpfOk(r.cpf)) || (k === 'nascimento' && !dataOk(r.nascimento)) ? 'e' : (k === 'cpf' && cont[dig(r.cpf)] > 1) ? 'w' : ''; }; cls();
-      i.addEventListener('change', () => { r[k] = FK[k](i.value.trim()); i.value = r[k]; r.pos = Object.assign({}, r.pos, { [k]: true }); cls(); gravar(); }); td.appendChild(i); });
-    const ta = tr.insertCell(); const b = btn('✕', '', () => { if (b.dataset.s) { saved = saved.filter(x => x !== r); gravar(); desenharSalvos(); return; } b.dataset.s = 1; b.textContent = 'Confirmar?'; setTimeout(() => { delete b.dataset.s; b.textContent = '✕'; }, 3000); }, 'Excluir'); ta.appendChild(b);
+      i.addEventListener('change', () => { const v = FK[k](i.value.trim()); if (!v) { i.value = r[k]; msg('Este campo não pode ficar vazio.', 'erro'); return; } r[k] = v; i.value = v; r.pos = Object.assign({}, r.pos, { [k]: true }); cls(); gravar(); msg('Alteração salva.', 'ok'); }); td.appendChild(i); });
+    tr.insertCell().appendChild(icBtn('trash', 'Remover da lista', () => confirmar('Remover pessoa', 'Remover ' + r.nome + ' da lista “' + L.nome + '”?', 'Remover', () => { saved = saved.filter(x => x !== r); gravar(); desenharListas(); desenharSalvos(); preencherDest(); msg('Pessoa removida da lista.', 'ok'); })));
   });
+  desenharListas();
 }
 $('flt').onchange = desenharSalvos;
-const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-function toCsv() { return '\ufeff' + ['Nome;CPF;Data de nascimento;Ficha;Linha;Situação da leitura'].concat(saved.map(r => [q(r.nome), q(r.cpf), q(r.nascimento), q(r.ficha || ''), q(r.linha || ''), q(r.orig && CAMPOS.some(k => r[k] !== r.orig[k]) ? 'Corrigido por pessoa' : 'Leitura automática')].join(';'))).join('\r\n'); }
-$('csv').onclick = () => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([toCsv()], { type: 'text/csv;charset=utf-8' })); a.href = u; a.download = 'treinamento.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); };
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText(saved.map(r => [r.nome, r.cpf, r.nascimento].join('\t')).join('\n')); msg('Copiado. Cole direto no Excel.'); } catch (e) { msg('Não foi possível copiar.'); } };
-function duploClique(b, rotulo, fn) { b.onclick = () => { if (!b.dataset.s) { b.dataset.s = 1; b.textContent = 'Confirmar exclusão?'; setTimeout(() => { delete b.dataset.s; b.textContent = rotulo; }, 4000); return; } delete b.dataset.s; b.textContent = rotulo; fn(); }; }
-duploClique($('apag'), 'Apagar toda a planilha', () => { saved = []; gravar(); desenharSalvos(); msg('Planilha apagada deste navegador.'); });
-duploClique($('retb'), 'Apagar registros antigos', () => { const lim = Date.now() - (+$('ret').value) * 864e5, n = saved.length; saved = saved.filter(r => !r.em || r.em >= lim); gravar(); desenharSalvos(); msg((n - saved.length) + ' registro(s) apagado(s).'); });
+const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', nomeLista = id => (listas.find(l => l.id === id) || {}).nome || '';
+function toCsv(todas) { const rs = todas ? saved : saved.filter(r => r.lista === sel);
+  return '\ufeff' + ['Lista;Nome;CPF;Data de nascimento;Ficha;Linha;Situação da leitura'].concat(rs.map(r => [q(nomeLista(r.lista)), q(r.nome), q(r.cpf), q(r.nascimento), q(r.ficha || ''), q(r.linha || ''), q(r.ficha === 'manual' ? 'Digitado manualmente' : r.orig && CAMPOS.some(k => r[k] !== r.orig[k]) ? 'Corrigido por pessoa' : 'Leitura automática')].join(';'))).join('\r\n'); }
+function baixar(texto, arquivo) { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' })); a.href = u; a.download = arquivo; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); msg('Arquivo ' + arquivo + ' gerado.', 'ok'); }
+const slug = n => norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lista';
+$('csv').onclick = () => baixar(toCsv(false), 'lista-' + slug(listaAtual().nome) + '.csv');
+$('csvtodas').onclick = () => { if (!saved.length) { msg('Nenhuma pessoa nas listas ainda.', 'erro'); return; } baixar(toCsv(true), 'todas-as-listas.csv'); };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(saved.filter(r => r.lista === sel).map(r => [r.nome, r.cpf, r.nascimento].join('\t')).join('\n')); msg('Copiado. Cole direto no Excel.', 'ok'); } catch (e) { msg('Não foi possível copiar.', 'erro'); } };
+$('apag').onclick = () => confirmar('Apagar todas as listas', 'Todas as listas e pessoas deste navegador serão apagadas. Exporte o CSV antes se precisar.', 'Apagar tudo', () => { saved = []; listas = [{ id: hex(4), nome: 'Geral', criada: Date.now() }]; sel = listas[0].id; gravar(); gravarListas(); desenharListas(); desenharSalvos(); preencherDest(); msg('Todas as listas foram apagadas.', 'ok'); });
+$('retb').onclick = () => { const dias = +$('ret').value, lim = Date.now() - dias * 864e5, n = saved.filter(r => r.em && r.em < lim).length;
+  if (!n) { msg('Nenhuma pessoa adicionada há mais de ' + dias + ' dias.', 'info'); return; }
+  confirmar('Apagar pessoas antigas', n + ' pessoa(s) adicionadas há mais de ' + dias + ' dias serão apagadas das listas.', 'Apagar', () => { saved = saved.filter(r => !r.em || r.em >= lim); gravar(); desenharListas(); desenharSalvos(); preencherDest(); msg(n + ' pessoa(s) apagada(s).', 'ok'); }); };
 
 /* ---------- configuração ---------- */
 const cfg = Leitura.cfg; $('cu').value = cfg.url; $('ct').value = cfg.token; $('cgk').value = cfg.gkey; $('cgm').value = cfg.gmodel; $('cauto').checked = false;
 $('ctest').onclick = async () => {
+  const bt = $('ctest'); bt.classList.add('load'); bt.disabled = true;
   cfg.url = $('cu').value; cfg.token = $('ct').value; cfg.gkey = $('cgk').value; cfg.gmodel = $('cgm').value; const out = $('cprov'); out.textContent = ''; $('cst').textContent = 'Testando…';
   try { const ps = await Leitura.testar(); if (!ps.length) { $('cst').textContent = 'Servidor conectado, mas sem provedor configurado.'; return; }
     ps.forEach((p, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = p; c.checked = true; l.append(c, ' ' + (p === 'gemini' ? 'Gemini (somente fichas fictícias)' : FONTES[p] || p)); out.appendChild(l); });
     $('cst').textContent = 'Conectado. Provedores: ' + ps.join(', ') + '.'; }
   catch (e) { $('cst').textContent = 'Falha: ' + (e && e.message || 'sem resposta') + '.'; }
+  finally { bt.classList.remove('load'); bt.disabled = false; }
 };
 Leitura.aoUso = u => { $('uso').textContent = 'Chamadas neste mês (só deste navegador): Google ' + (u.google || 0) + ', Azure ' + (u.azure || 0) + ', Gemini ' + (u.gemini || 0) + '.' + ((u.google || 0) >= 800 ? ' Perto do limite gratuito do Google: confira a cota no console.' : ''); };
 Leitura.aoUso(Leitura.Uso.ler());
 $('ler').onclick = () => lerTodas(true);
 $('lcal').onclick = () => { const f = App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } Layout.abrir(f); };
-window.Planilha = { aplicar, confirmarLinha, verificar, toCsv, get pend() { return pend; }, set pend(v) { pend = v; desenharPend(); }, get saved() { return saved; }, lerTodas, desenharSalvos };
-desenharPend(); desenharSalvos();
+window.Planilha = { aplicar, confirmarLinha, verificar, toCsv, irPara, get pend() { return pend; }, set pend(v) { pend = v; desenharPend(); }, get saved() { return saved; }, get listas() { return listas; }, get sel() { return sel; }, lerTodas, desenharSalvos };
+gravar(); gravarListas(); preencherDest(); desenharPend(); desenharSalvos(); irPara('fotos');
 })();

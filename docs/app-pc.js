@@ -8,10 +8,12 @@
   const passo = (id, estado, txt) => { const e = $(id); e.className = 'passo ' + estado; e.querySelector('span').textContent = txt; };
   const igual = (a, b) => { if (typeof a !== 'string' || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
   const link = () => location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '') + 'celular.html#' + ID + '.' + TOKEN;
+  const rot = (b, t) => { const n = [...b.childNodes].find(x => x.nodeType === 3); if (n) n.textContent = ' ' + t; else b.append(' ' + t); };
   const env = (c, o) => { try { c.send(JSON.stringify(o)); } catch (e) {} };
 
   function desenhar() {
     const g = $('grade'); g.textContent = ''; $('n').textContent = fotos.length;
+    if (!fotos.length) { const v = document.createElement('div'); v.className = 'vazio'; v.textContent = 'Nenhuma foto ainda. Leia o QR code com o celular e fotografe a primeira ficha.'; g.appendChild(v); }
     fotos.forEach((f, i) => {
       const d = document.createElement('div'); d.className = 'foto';
       const im = document.createElement('img'); im.src = f.url; im.alt = 'Foto ' + (i + 1);
@@ -63,12 +65,12 @@
     try { if (conn) conn.close(); if (peer) peer.destroy(); } catch (e) {}
     conn = null; peer = null; rx = null; $('qr').textContent = '';
     $('aviso').textContent = msg || 'Sessão encerrada. As fotos já recebidas continuam na tela.';
-    passo('p1', 'erro', 'Sessão encerrada'); passo('p2', '', 'Sem celular conectado'); $('fim').textContent = 'Nova sessão (novo QR code)';
+    passo('p1', 'erro', 'Sessão encerrada'); passo('p2', '', 'Sem celular conectado'); rot($('fim'), 'Nova sessão (novo QR code)');
   }
   function iniciar() {
     ID = 'ficha-' + hex(12); TOKEN = hex(16); ativa = true; atividade = Date.now(); rx = null;
     $('qr').textContent = ''; new QRCode($('qr'), { text: link(), width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
-    $('fim').textContent = 'Encerrar sessão'; $('aviso').textContent = '';
+    rot($('fim'), 'Encerrar sessão'); $('aviso').textContent = '';
     passo('p1', '', 'Conectando ao serviço de pareamento…'); passo('p2', '', 'Aguardando o celular ler o QR code');
     const meu = new Peer(ID); peer = meu;
     meu.on('open', () => passo('p1', 'ok', 'Serviço de pareamento conectado'));
