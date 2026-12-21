@@ -8,6 +8,7 @@ let pend = [], saved = carregar(), busy = false;
 function carregar() { try { return JSON.parse(localStorage.getItem('reg.v1') || '[]'); } catch (e) { return []; } }
 function gravar() { try { localStorage.setItem('reg.v1', JSON.stringify(saved)); } catch (e) { msg('Não foi possível gravar no navegador. Exporte o CSV agora.'); } }
 N.setHistorico(() => saved);
+function ver(el) { if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function msg(t) { const m = $('msg'); m.textContent = t || ''; m.classList.toggle('on', !!t); }
 const provs = () => [...document.querySelectorAll('#cprov input:checked')].map(i => i.value);
 function marcarDif(el,x,ref){x=String(x||"");ref=String(ref||"");const n=x.length,m=ref.length,eq=(a,b)=>a.toLowerCase()===b.toLowerCase(),d=Array.from({length:n+1},()=>new Array(m+1).fill(0));
@@ -61,7 +62,7 @@ $('difeito').onclick = () => {
   const rows = linhas.map((x, i) => { const r = { foto: diF.id, ficha: diF.ficha, nit: diF.nit, src: { nome: [], cpf: [], nascimento: [] }, box: null, res: { nome: 'digitado', cpf: 'digitado', nascimento: 'digitado' }, log: [{ campo: 'linha', tipo: 'digitada', de: '', para: '', em: Date.now() }], avisos: [], crops: {}, st: {}, n: base + i + 1 };
     CAMPOS.forEach(k => { r[k] = FK[k](x.r.v[k]); }); consolidar(r); return r; });
   pend = pend.concat(rows); diF.lido = true; diF.esp = (diF.esp || 0) + rows.length; $('di').hidden = true; App.redesenhar(); desenharPend();
-  msg(rows.length + ' linha(s) digitada(s). Revise e toque em “Confirmar todos sem dúvidas” ou confirme uma a uma.');
+  msg(rows.length + ' linha(s) digitada(s). Revise e toque em “Confirmar todos sem dúvidas” ou confirme uma a uma.'); ver($('rev'));
 };
 $('difecha').onclick = () => { $('di').hidden = true; };
 $('ldig').onclick = () => { const f = App.fotos.find(x => !x.lido) || App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } digitar(f); };
@@ -84,7 +85,7 @@ async function lerTodas(manual) {
     f.lendo = false; App.redesenhar(); desenharPend();
   }
   busy = false; desenharPend();
-  if (!falhou) msg(pend.length ? pend.length + ' linha(s) lida(s). Confira cada uma antes de adicionar à planilha.' : 'Nenhuma linha encontrada. Ajuste as colunas ou refaça a foto.');
+  if (!falhou) { msg(pend.length ? pend.length + ' linha(s) lida(s). Confira cada uma na seção 3 antes de adicionar à planilha.' : 'Nenhuma linha encontrada. Ajuste as colunas, refaça a foto ou use “Digitar ficha”.'); if (pend.length) ver($('rev')); }
 }
 async function relerDuvidosos(rows, prov) {
   let n = 0;
@@ -199,9 +200,9 @@ duploClique($('apag'), 'Apagar toda a planilha', () => { saved = []; gravar(); d
 duploClique($('retb'), 'Apagar registros antigos', () => { const lim = Date.now() - (+$('ret').value) * 864e5, n = saved.length; saved = saved.filter(r => !r.em || r.em >= lim); gravar(); desenharSalvos(); msg((n - saved.length) + ' registro(s) apagado(s).'); });
 
 /* ---------- configuração ---------- */
-const cfg = Leitura.cfg; $('cu').value = cfg.url; $('ct').value = cfg.token; $('cauto').checked = false;
+const cfg = Leitura.cfg; $('cu').value = cfg.url; $('ct').value = cfg.token; $('cgk').value = cfg.gkey; $('cgm').value = cfg.gmodel; $('cauto').checked = false;
 $('ctest').onclick = async () => {
-  cfg.url = $('cu').value; cfg.token = $('ct').value; const out = $('cprov'); out.textContent = ''; $('cst').textContent = 'Testando…';
+  cfg.url = $('cu').value; cfg.token = $('ct').value; cfg.gkey = $('cgk').value; cfg.gmodel = $('cgm').value; const out = $('cprov'); out.textContent = ''; $('cst').textContent = 'Testando…';
   try { const ps = await Leitura.testar(); if (!ps.length) { $('cst').textContent = 'Servidor conectado, mas sem provedor configurado.'; return; }
     ps.forEach((p, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = p; c.checked = true; l.append(c, ' ' + (p === 'gemini' ? 'Gemini (somente fichas fictícias)' : FONTES[p] || p)); out.appendChild(l); });
     $('cst').textContent = 'Conectado. Provedores: ' + ps.join(', ') + '.'; }

@@ -47,6 +47,8 @@ function extrairRegistros(palavras, layout) {
 const cfg = {
   get url() { return (localStorage.getItem('ocr.url') || '').replace(/\/$/, ''); }, set url(v) { localStorage.setItem('ocr.url', v.trim()); },
   get token() { return sessionStorage.getItem('ocr.tok') || ''; }, set token(v) { sessionStorage.setItem('ocr.tok', v); },
+  get gkey() { return sessionStorage.getItem('ocr.gkey') || ''; }, set gkey(v) { sessionStorage.setItem('ocr.gkey', v.trim()); },
+  get gmodel() { return localStorage.getItem('ocr.gmodel') || ''; }, set gmodel(v) { localStorage.setItem('ocr.gmodel', v.trim()); },
   disponiveis: [], layout: JSON.parse(localStorage.getItem('ocr.layout') || 'null')
 };
 const mes = () => new Date().toISOString().slice(0, 7);
@@ -82,12 +84,34 @@ function jsonDe(t) { // aceita JSON puro ou dentro de ```
 }
 const trocaCaixa = c => (Array.isArray(c) && c.length === 4 ? [c[1], c[0], c[3], c[2]] : null); // Gemini: [ymin,xmin,ymax,xmax] -> [x0,y0,x1,y1]
 function deGemini(o) { const cx = o.caixa || {}; return Object.assign({}, o, { caixa: { nome: trocaCaixa(cx.nome), cpf: trocaCaixa(cx.cpf), nascimento: trocaCaixa(cx.nascimento) } }); }
+const REGRAS_G = 'Transcreva exatamente o que está escrito; NÃO complete nem deduza informação ilegível (use null e liste em "ilegivel"); NÃO corrija o CPF para que ele fique válido; nomes brasileiros e estrangeiros são comuns: preserve acentos e não troque um sobrenome raro por um mais comum; "confianca" deve ser honesta; em "nascimento" use DD/MM/AAAA (padrão brasileiro) e em "nascimento_original" a data exatamente como escrita; marque "data_ambigua" se dia e mês puderem ser lidos de outra forma. Ignore cabeçalhos e assinaturas.';
+const PROMPT_FICHA = 'Você lê fichas manuscritas de presença em treinamento, no Brasil. Leia TODAS as linhas de trabalhadores, na ordem em que aparecem, e devolva SOMENTE um array JSON. Cada objeto: {"nome":string|null,"cpf":string|null,"nascimento":string|null,"nascimento_original":string|null,"confianca":{"nome":0-1,"cpf":0-1,"nascimento":0-1},"ilegivel":["nome"|"cpf"|"nascimento"],"alternativas_nome":[até 3],"alternativas_cpf":[até 3],"digitos_duvidosos":[posições de 1 a 11 do CPF],"data_ambigua":boolean,"linha_y":número de 0 a 1000,"caixa":{"nome":[ymin,xmin,ymax,xmax],"cpf":[ymin,xmin,ymax,xmax],"nascimento":[ymin,xmin,ymax,xmax]}}. "caixa" é o retângulo de cada campo, em milésimos da altura e da largura da imagem (0 a 1000), na ordem [ymin, xmin, ymax, xmax]. Regras: ' + REGRAS_G;
+const ROTULO_G = { nome: 'NOME completo', cpf: 'CPF (11 dígitos)', nascimento: 'DATA DE NASCIMENTO' };
+const promptCampo = k => 'A imagem é o recorte de um único campo de ' + ROTULO_G[k] + ' de uma ficha manuscrita. Transcreva exatamente o que está escrito, sem deduzir, completar ou corrigir. Devolva SOMENTE um objeto JSON {"valor":string|null,"confianca":0-1,"ilegivel":boolean,"ambiguos":[{"pos":posição do caractere a partir de 1,"opcoes":[caracteres plausíveis]}]}. ' + (k === 'cpf' ? 'Informe só os dígitos escritos; não ajuste para o CPF ficar válido. ' : k === 'nascimento' ? 'Use DD/MM/AAAA (padrão brasileiro). ' : 'Preserve acentos e sobrenomes incomuns. ') + 'Se o recorte não mostrar o campo, use valor null e ilegivel true.';
+const GURL = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m);
+const REDE_G = 'Gemini: não foi possível conectar (internet, bloqueio do navegador ou da rede).';
 async function gemini(blob, modo) {
   const el = document.getElementById('ofict');
   if (!el || !el.checked) throw new Error('Marque “fichas fictícias” em Configuração: o plano gratuito do Gemini não deve receber dados reais.');
-  const r = await req('/gemini?modo=' + encodeURIComponent(modo), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await b64(blob) });
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('Gemini: ' + (j.msg || j.erro || 'erro ' + r.status)); Uso.somar('gemini');
-  return jsonDe(j.texto);
+  let texto;
+  if (cfg.gkey && cfg.gmodel) { // modo direto: a chave fica só nesta aba e vai apenas ao Google
+    let r; const corpo = JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: await b64(blob) } }, { text: modo === 'ficha' ? PROMPT_FICHA : promptCampo(modo) }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+    try { r = await fetch(GURL(cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: corpo }); } catch (e) { throw new Error(REDE_G); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('Gemini: ' + String((j.error && j.error.message) || 'erro ' + r.status).slice(0, 160));
+    texto = (((j.candidates || [])[0] || {}).content || {}).parts; texto = (texto || []).map(x => x.text || '').join('');
+    if (!texto) throw new Error('Gemini: resposta vazia ou bloqueada');
+  } else {
+    const r = await req('/gemini?modo=' + encodeURIComponent(modo), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await b64(blob) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('Gemini: ' + (j.msg || j.erro || 'erro ' + r.status)); texto = j.texto;
+  }
+  Uso.somar('gemini'); return jsonDe(texto);
+}
+async function testarGeminiDireto() {
+  let r; try { r = await fetch(GURL(cfg.gmodel), { headers: { 'x-goog-api-key': cfg.gkey } }); } catch (e) { throw new Error(REDE_G); }
+  if (r.status === 404) throw new Error('Gemini: modelo não encontrado. Confira o nome em aistudio.google.com.');
+  if (r.status === 400 || r.status === 401 || r.status === 403) throw new Error('Gemini: chave recusada (confira se é uma chave de API do AI Studio, sem espaços).');
+  if (!r.ok) throw new Error('Gemini: erro ' + r.status);
 }
 const PROVCAMPO = { async gemini(blob, k) { const o = await gemini(blob, k), x = Array.isArray(o) ? o[0] : o; return x || {}; } };
 const PROV = {
@@ -111,7 +135,13 @@ const PROV = {
     throw new Error('Azure: tempo esgotado');
   }
 };
-async function testar() { const r = await req('/config'); if (!r.ok) throw new Error('Servidor respondeu ' + r.status); cfg.disponiveis = (await r.json()).provedores || []; return cfg.disponiveis; }
+async function testar() {
+  let ps = [];
+  if (cfg.url || cfg.token) { const r = await req('/config'); if (!r.ok) throw new Error('Servidor respondeu ' + r.status); ps = (await r.json()).provedores || []; }
+  if (cfg.gkey || cfg.gmodel) { if (!cfg.gkey || !cfg.gmodel) throw new Error('Para o modo direto, informe a chave E o modelo do Gemini.'); await testarGeminiDireto(); if (!ps.includes('gemini')) ps.push('gemini'); }
+  if (!cfg.url && !cfg.token && !cfg.gkey) throw new Error('Informe o servidor e a chave de acesso (Cloudflare) OU a chave e o modelo do Gemini (modo direto).');
+  cfg.disponiveis = ps; return ps;
+}
 const deRegistro = g => ({ nome: g.nome.v, cpf: g.cpf.v, nascimento: g.nascimento.v, nascimento_original: g.nascimento.v,
   confianca: { nome: g.nome.conf, cpf: g.cpf.conf, nascimento: g.nascimento.conf }, ilegivel: CAMPOS.filter(k => !g[k].v),
   linha_y: g.y, caixa: { nome: g.nome.caixa, cpf: g.cpf.caixa, nascimento: g.nascimento.caixa } });
