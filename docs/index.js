@@ -34,7 +34,7 @@ export default {
         const corpo = '{"contents":[{"parts":[{"inline_data":{"mime_type":"image/jpeg","data":"' + b64 + '"}},{"text":' + JSON.stringify(prompt) + '}]}],"generationConfig":{"temperature":0,"responseMimeType":"application/json"}}';
         const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(env.GEMINI_MODEL) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, body: corpo });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) return resp({ erro: 'gemini ' + r.status, msg: String((j.error && j.error.message) || '').slice(0, 160) }, 502);
+        if (!r.ok) return resp({ erro: 'gemini ' + r.status, upstream: r.status, estado: String((j.error && j.error.status) || ''), msg: String((j.error && j.error.message) || '').slice(0, 200), detalhes: Array.isArray(j.error && j.error.details) ? j.error.details.slice(0, 4) : [], retryAfter: r.headers.get('retry-after') }, 502);
         const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
         const texto = partes.map(x => x.text || '').join('');
         if (!texto) return resp({ erro: 'resposta vazia ou bloqueada' }, 502);

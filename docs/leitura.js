@@ -90,28 +90,112 @@ const ROTULO_G = { nome: 'NOME completo', cpf: 'CPF (11 dígitos)', nascimento: 
 const promptCampo = k => 'A imagem é o recorte de um único campo de ' + ROTULO_G[k] + ' de uma ficha manuscrita. Transcreva exatamente o que está escrito, sem deduzir, completar ou corrigir. Devolva SOMENTE um objeto JSON {"valor":string|null,"confianca":0-1,"ilegivel":boolean,"ambiguos":[{"pos":posição do caractere a partir de 1,"opcoes":[caracteres plausíveis]}]}. ' + (k === 'cpf' ? 'Informe só os dígitos escritos; não ajuste para o CPF ficar válido. ' : k === 'nascimento' ? 'Use DD/MM/AAAA (padrão brasileiro). ' : 'Preserve acentos e sobrenomes incomuns. ') + 'Se o recorte não mostrar o campo, use valor null e ilegivel true.';
 const GURL = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m);
 const REDE_G = 'Gemini: não foi possível conectar (internet, bloqueio do navegador ou da rede).';
+/* ---- Gemini: tentativas automáticas, espera progressiva com jitter, fila com limite de uso e cache ---- */
+const GC = { // ajustáveis em Configuração
+  get rpm() { return Math.max(1, +localStorage.getItem('g.rpm') || 8); },
+  get conc() { return Math.min(3, Math.max(1, +localStorage.getItem('g.conc') || 1)); },
+  get tent() { return Math.min(8, Math.max(1, +localStorage.getItem('g.tent') || 5)); },
+  get dia() { return Math.max(0, +localStorage.getItem('g.dia') || 0); }
+};
+const GS = { ativos: 0, espera: [], janela: [], pausaAte: 0, falhas: 0, ctl: null, cache: new Map() };
+const abortErr = () => { const e = new Error('Leitura cancelada.'); e.cancelado = true; return e; };
+const sinalAtual = () => (GS.ctl ? GS.ctl.signal : null);
+function dormir(ms, sinal) {
+  return new Promise((res, rej) => {
+    if (sinal && sinal.aborted) return rej(abortErr());
+    const ab = () => { clearTimeout(t); rej(abortErr()); }, t = setTimeout(() => { if (sinal) sinal.removeEventListener('abort', ab); res(); }, ms);
+    if (sinal) sinal.addEventListener('abort', ab, { once: true });
+  });
+}
+function adquirir(sinal) { // limita requisições simultâneas
+  return new Promise((res, rej) => {
+    const tenta = () => { if (sinal && sinal.aborted) return rej(abortErr()); if (GS.ativos < GC.conc) { GS.ativos++; res(() => { GS.ativos--; const f = GS.espera.shift(); if (f) f(); }); } else GS.espera.push(tenta); };
+    tenta();
+  });
+}
+async function aguardarJanela(sinal) { // limite de requisições por minuto + pausa global após falha do servidor
+  for (;;) {
+    const t = Date.now(); GS.janela = GS.janela.filter(x => t - x < 60000);
+    const pausa = Math.max(0, GS.pausaAte - t), rpm = GS.janela.length >= GC.rpm ? 60000 - (t - GS.janela[0]) + 50 : 0, w = Math.max(pausa, rpm);
+    if (w <= 0) { GS.janela.push(Date.now()); return; }
+    if (window.Leitura && window.Leitura.status) window.Leitura.status('gemini', (pausa >= rpm ? 'Aguardando o Gemini se recuperar… ' : 'Aguardando o limite de uso por minuto… ') + Math.ceil(w / 1000) + ' s');
+    await dormir(Math.min(w, 1000), sinal);
+  }
+}
+const atrasoMs = (tent, dica) => { const exp = Math.min(30000, 1500 * 2 ** (tent - 1)); return Math.min(60000, Math.max(Math.round(exp / 2 + Math.random() * exp / 2), dica || 0)); }; // 1,5 s, 3 s, 6 s… com jitter
+function infoErro(status, corpo, retryAfter) {
+  const e = (corpo && corpo.error) || {}, st = String(e.status || (corpo && corpo.estado) || ''), msg = String(e.message || (corpo && corpo.msg) || '').slice(0, 200), det = Array.isArray(e.details) ? e.details : Array.isArray(corpo && corpo.detalhes) ? corpo.detalhes : [];
+  let dica = 0; det.forEach(d => { const m = d && d.retryDelay && String(d.retryDelay).match(/^(\d+(?:\.\d+)?)s$/); if (m) dica = Math.max(dica, Math.round(+m[1] * 1000)); });
+  const ra = +retryAfter; if (ra > 0) dica = Math.max(dica, ra * 1000);
+  const diaria = /per ?day|daily/i.test(msg) || det.some(d => ((d && d.violations) || []).some(v => /PerDay/i.test(v.quotaId || '')));
+  const transitorio = [429, 500, 503, 504].includes(status) || ['UNAVAILABLE', 'RESOURCE_EXHAUSTED', 'INTERNAL', 'DEADLINE_EXCEEDED'].includes(st);
+  return { retry: transitorio && !diaria, dica, diaria, msg, status, st };
+}
+function textoErro(i) {
+  if (i.rede) return 'Não foi possível falar com o Gemini (internet ou bloqueio da rede).';
+  if (i.diaria) return 'A cota diária do Gemini acabou. Tente amanhã, aumente a cota no AI Studio ou use “Digitar ficha”.';
+  if (i.status === 503 || i.st === 'UNAVAILABLE') return 'O modelo do Gemini está com alta demanda (503).';
+  if (i.status === 429 || i.st === 'RESOURCE_EXHAUSTED') return 'Limite de requisições do Gemini atingido (429).';
+  if (i.status === 504 || i.st === 'DEADLINE_EXCEEDED') return 'O Gemini demorou demais para responder (504).';
+  if (i.status === 500) return 'O Gemini teve um erro interno (500).';
+  return 'Gemini' + (i.status ? ' (HTTP ' + i.status + ')' : '') + ': ' + (i.msg || 'erro desconhecido');
+}
+const hoje = () => new Date().toISOString().slice(0, 10);
+const usoDia = () => { try { const u = JSON.parse(localStorage.getItem('g.diario') || '{}'); return u.d === hoje() ? u.n : 0; } catch (e) { return 0; } };
+const somaDia = () => localStorage.setItem('g.diario', JSON.stringify({ d: hoje(), n: usoDia() + 1 }));
+function cyrb53(str, seed) { let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed; for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); }
+async function geminiChamar(feitor) {
+  const sinal = sinalAtual();
+  for (let t = 1; ; t++) {
+    if (sinal && sinal.aborted) throw abortErr();
+    if (GC.dia && usoDia() >= GC.dia) throw new Error('Limite diário local de ' + GC.dia + ' requisições atingido. Aumente em Configuração ou continue amanhã.');
+    const lib = await adquirir(sinal); let r, fatal = null;
+    try { await aguardarJanela(sinal); somaDia(); Uso.somar('gemini'); r = await feitor(sinal); }
+    catch (e) { if (e && (e.cancelado || e.permanente)) fatal = e; else r = { ok: false, status: 0, rede: true, corpo: null }; }
+    lib(); if (fatal) throw fatal;
+    if (r.ok) { GS.falhas = 0; return r.texto; }
+    const i = infoErro(r.status, r.corpo, r.retryAfter); if (r.rede) { i.retry = true; i.rede = true; }
+    if (!i.retry || t >= GC.tent) { const er = new Error(textoErro(i) + (t > 1 ? ' (após ' + t + ' tentativas)' : '')); er.manual = i.retry; throw er; }
+    GS.falhas++; const w = atrasoMs(t, i.dica); GS.pausaAte = Math.max(GS.pausaAte, Date.now() + w);
+    if (window.Leitura && window.Leitura.status) window.Leitura.status('gemini', textoErro(i) + ' Nova tentativa em ' + Math.ceil(w / 1000) + ' s (' + t + '/' + GC.tent + ')…');
+    await dormir(w, sinal);
+  }
+}
+async function feitorDireto(corpo, sinal) {
+  const c = new AbortController(), tm = setTimeout(() => c.abort(), 60000), ab = () => c.abort(); if (sinal) sinal.addEventListener('abort', ab, { once: true });
+  try {
+    const r = await fetch(GURL(cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: corpo, signal: c.signal });
+    const j = await r.json().catch(() => null), pt = (((j && j.candidates || [])[0] || {}).content || {}).parts;
+    return { ok: r.ok, status: r.status, corpo: j, texto: (pt || []).map(x => x.text || '').join(''), retryAfter: r.headers && r.headers.get ? r.headers.get('retry-after') : null };
+  } catch (e) { if (sinal && sinal.aborted) throw abortErr(); return { ok: false, status: 0, rede: true, corpo: null }; }
+  finally { clearTimeout(tm); if (sinal) sinal.removeEventListener('abort', ab); }
+}
+async function feitorServidor(modo, dados, sinal) {
+  try {
+    const r = await req('/gemini?modo=' + encodeURIComponent(modo), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: dados, signal: sinal || undefined }), j = await r.json().catch(() => ({}));
+    if (r.ok) return { ok: true, status: 200, texto: j.texto || '', corpo: j };
+    return { ok: false, status: j.upstream || r.status, corpo: j, retryAfter: j.retryAfter };
+  } catch (e) { if (sinal && sinal.aborted) throw abortErr(); if (/Chave de acesso|permissão|Configure/.test(e.message)) { const er = new Error(e.message); er.permanente = true; throw er; } return { ok: false, status: 0, rede: true, corpo: null }; }
+}
 async function gemini(blob, modo) {
   const el = document.getElementById('ofict');
   if (!el || !el.checked) throw new Error('Marque “fichas fictícias” em Configuração: o plano gratuito do Gemini não deve receber dados reais.');
-  let texto;
-  if (cfg.gkey && cfg.gmodel) { // modo direto: a chave fica só nesta aba e vai apenas ao Google
-    let r; const corpo = JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: await b64(blob) } }, { text: modo === 'ficha' ? PROMPT_FICHA : promptCampo(modo) }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
-    try { r = await fetch(GURL(cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: corpo }); } catch (e) { throw new Error(REDE_G); }
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error('Gemini: ' + String((j.error && j.error.message) || 'erro ' + r.status).slice(0, 160));
-    texto = (((j.candidates || [])[0] || {}).content || {}).parts; texto = (texto || []).map(x => x.text || '').join('');
-    if (!texto) throw new Error('Gemini: resposta vazia ou bloqueada');
-  } else {
-    const r = await req('/gemini?modo=' + encodeURIComponent(modo), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await b64(blob) });
-    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('Gemini: ' + (j.msg || j.erro || 'erro ' + r.status)); texto = j.texto;
+  const dados = await b64(blob), direto = !!(cfg.gkey && cfg.gmodel), chave = cyrb53(dados, 1) + cyrb53(dados, 7) + '|' + dados.length + '|' + modo + '|' + (direto ? cfg.gmodel : 'srv');
+  if (GS.cache.has(chave)) return JSON.parse(GS.cache.get(chave)); // mesma imagem já lida: não gasta outra requisição
+  const corpo = direto ? JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: dados } }, { text: modo === 'ficha' ? PROMPT_FICHA : promptCampo(modo) }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) : null;
+  for (let tj = 1; tj <= 2; tj++) { // 2ª passada só se a resposta vier com JSON ilegível
+    const texto = await geminiChamar(sinal => (direto ? feitorDireto(corpo, sinal) : feitorServidor(modo, dados, sinal)));
+    if (!texto) throw new Error('Gemini: resposta vazia ou bloqueada pelos filtros de segurança.');
+    try { const o = jsonDe(texto); GS.cache.set(chave, JSON.stringify(o)); if (GS.cache.size > 30) GS.cache.delete(GS.cache.keys().next().value); return o; }
+    catch (e) { if (tj === 2) throw new Error('O Gemini devolveu uma resposta que não pôde ser lida. Use “Tentar novamente”.'); }
   }
-  Uso.somar('gemini'); return jsonDe(texto);
 }
-async function testarGeminiDireto() {
-  let r; try { r = await fetch(GURL(cfg.gmodel), { headers: { 'x-goog-api-key': cfg.gkey } }); } catch (e) { throw new Error(REDE_G); }
-  if (r.status === 404) throw new Error('Gemini: modelo não encontrado. Confira o nome em aistudio.google.com.');
-  if (r.status === 400 || r.status === 401 || r.status === 403) throw new Error('Gemini: chave recusada (confira se é uma chave de API do AI Studio, sem espaços).');
-  if (!r.ok) throw new Error('Gemini: erro ' + r.status);
+async function testarGeminiDireto() { // faz uma chamada mínima real (a mesma que a leitura usa) e mostra a resposta verdadeira do Google
+  let r; try { r = await fetch(GURL(cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: JSON.stringify({ contents: [{ parts: [{ text: 'Responda apenas: ok' }] }], generationConfig: { maxOutputTokens: 16, temperature: 0 } }) }); } catch (e) { throw new Error(REDE_G); }
+  if (r.ok) { Uso.somar('gemini'); return; }
+  const j = await r.json().catch(() => ({})), m = String((j.error && j.error.message) || '').slice(0, 200);
+  const dica = r.status === 404 ? ' Confira o nome do modelo no AI Studio; seu projeto pode não ter acesso a ele.' : r.status === 429 ? ' Cota gratuita esgotada ou muitos pedidos seguidos; tente mais tarde.' : [400, 401, 403].includes(r.status) ? ' Confira a chave e se o modelo está liberado para o seu projeto.' : '';
+  throw new Error('Gemini (HTTP ' + r.status + '): ' + (m || 'sem detalhes') + '.' + dica);
 }
 const PROVCAMPO = { async gemini(blob, k) { const o = await gemini(blob, k), x = Array.isArray(o) ? o[0] : o; return x || {}; } };
 const PROV = {
@@ -158,7 +242,7 @@ async function lerFoto(f, provs, aoStatus) {
     if (x.status === 'fulfilled') listas.push({ p: provs[i], o: Array.isArray(x.value) ? extrairRegistros(x.value, cfg.layout).map(deRegistro) : x.value.linhas });
     else { aoStatus && aoStatus(provs[i], 'falhou: ' + (x.reason && x.reason.message || 'erro')); listas.push({ p: provs[i], o: null, erro: x.reason }); }
   });
-  const boas = listas.filter(l => l.o); if (!boas.length) throw new Error((listas[0] && listas[0].erro && listas[0].erro.message) || 'nenhuma leitura concluída');
+  const boas = listas.filter(l => l.o); if (!boas.length) { const er = listas.map(l => l.erro).find(x => x && x.cancelado) || (listas[0] && listas[0].erro); if (er && er.cancelado) throw er; throw new Error((er && er.message) || 'nenhuma leitura concluída'); }
   const base = boas[0], rows = base.o.map(o => novaLinha([[base.p, o]], f));
   boas.slice(1).forEach(l => {
     alinhar(base.o, l.o).forEach(par => {
@@ -186,5 +270,7 @@ async function reler(r, k, prov) {
     r.src[k].push(leitCmp({ valor: tx, confianca: pal.length ? Math.min(...pal.map(w => w.conf == null ? 1 : w.conf)) : null, ilegivel: !tx }, k, 're', prov)); }
   if (r.crops[k]) URL.revokeObjectURL(r.crops[k].url); r.crops[k] = { blob: bl, url: URL.createObjectURL(bl) }; consolidar(r);
 }
-window.Leitura = { cfg, Uso, testar, lerFoto, reler, PROV, extrairRegistros, agruparLinhas, paraPadraoGoogle, paraPadraoAzure, aoUso: null };
+window.Leitura = { cfg, Uso, testar, lerFoto, reler, PROV, extrairRegistros, agruparLinhas, paraPadraoGoogle, paraPadraoAzure, aoUso: null, status: null,
+  novoSinal() { GS.ctl = new AbortController(); return GS.ctl.signal; }, abortar() { if (GS.ctl) GS.ctl.abort(); GS.espera.length = 0; },
+  limparCache() { GS.cache.clear(); }, gemini: { GC, GS, atrasoMs, infoErro, usoDia } };
 })();

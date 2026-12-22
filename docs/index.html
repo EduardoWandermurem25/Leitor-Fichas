@@ -29,11 +29,13 @@
   <div class="opts"><label><input type="checkbox" id="oauto" checked> Recortar e melhorar ao receber</label>
    <label><input type="checkbox" id="oread"> Ler assim que chegar (usa a cota do provedor)</label></div>
   <div id="grade" class="grade"></div>
-  <div class="bar"><button class="p" id="ldig"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg> Digitar ficha (sem custo)</button><button id="ler"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg> Ler fichas (OCR)</button><button id="lcal"><svg class="i" aria-hidden="true"><use href="#i-crop"/></svg> Ajustar colunas</button></div>
+  <div class="bar"><button class="p" id="ldig"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg> Digitar ficha (sem custo)</button><button id="ler"><svg class="i" aria-hidden="true"><use href="#i-scan"/></svg> Ler fichas (OCR)</button><button class="d" id="lcanc" hidden>Cancelar leitura</button><button id="lcal"><svg class="i" aria-hidden="true"><use href="#i-crop"/></svg> Ajustar colunas</button></div>
   <p class="mut"><span id="lst"></span> <span id="pst"></span></p></div>
 </section>
 
 <section data-view="conferencia" hidden>
+ <div class="card" id="rascbox" hidden><h2><svg class="i" aria-hidden="true"><use href="#i-review"/></svg> Conferência não finalizada</h2><p class="mut" id="rasct"></p>
+  <div class="bar"><button class="p" id="rrec">Recuperar</button><button class="d" id="rdesc">Descartar</button></div></div>
  <div class="card vazio" id="revvazio"><svg class="big" aria-hidden="true"><use href="#i-review"/></svg><h2>Nada para conferir</h2><p class="mut">Receba uma foto e use <b>Digitar ficha</b> ou <b>Ler fichas</b>. As linhas aparecem aqui para você conferir antes de entrarem em uma lista.</p><button class="p" data-nav="fotos"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg> Ir para as fotos</button></div>
  <div class="card" id="rev" hidden><h2><svg class="i" aria-hidden="true"><use href="#i-review"/></svg> Conferência</h2>
   <p class="mut">Verde: leituras concordam e as validações passam. Amarelo: dúvida ou só um mecanismo. Vermelho: inválido ou ilegível. <b>Nada entra em uma lista sem a sua confirmação.</b></p>
@@ -69,12 +71,18 @@
   <div class="grid2"><div><label class="cmp" for="cgk">Chave de API do Gemini</label><input type="password" id="cgk" autocomplete="off"></div>
   <div><label class="cmp" for="cgm">Modelo (nome exato do AI Studio)</label><input type="text" id="cgm" autocomplete="off"></div></div>
   <div class="opts"><label><input type="checkbox" id="ofict"> Confirmo que as fichas enviadas ao Gemini são <b>fictícias</b> (o plano gratuito do Google pode usar e revisar o conteúdo)</label></div>
+  <h3>Estabilidade e limites de uso (Gemini)</h3>
+  <p class="mut">Se o Gemini responder “alta demanda”, o sistema tenta de novo sozinho, com espera crescente. Aqui você limita o ritmo para não estourar a cota. Nada disso troca de serviço: só o Gemini é usado.</p>
+  <div class="grid4"><div><label class="cmp" for="grpm">Requisições por minuto (máx.)</label><input type="number" id="grpm" min="1" max="60"></div>
+  <div><label class="cmp" for="gconc">Simultâneas (1 a 3)</label><input type="number" id="gconc" min="1" max="3"></div>
+  <div><label class="cmp" for="gtent">Tentativas por requisição (1 a 8)</label><input type="number" id="gtent" min="1" max="8"></div>
+  <div><label class="cmp" for="gdia">Limite diário local (0 = sem limite)</label><input type="number" id="gdia" min="0"></div></div>
   <div class="bar"><button class="p" id="ctest"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg> Testar conexão</button><span class="mut" id="cst"></span></div>
   <div id="cprov" class="opts"></div>
   <div class="opts"><label><input type="checkbox" id="cauto"> Reler automaticamente os campos duvidosos (gasta mais chamadas)</label></div>
   <p class="mut" id="uso"></p></div>
  <div class="card"><h2><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg> Dados e privacidade</h2>
-  <p class="mut">As listas ficam só neste navegador, neste computador. Exporte o CSV e apague quando não precisar mais.</p>
+  <p class="mut">As listas e a conferência em andamento ficam só neste navegador, neste computador. Exporte o CSV e apague quando não precisar mais.</p>
   <div class="bar"><button id="csvtodas"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Baixar CSV de todas as listas</button></div>
   <div class="bar"><span class="mut">Apagar pessoas adicionadas há mais de</span><select id="ret"><option value="30">30 dias</option><option value="60">60 dias</option><option value="90" selected>90 dias</option><option value="180">180 dias</option></select><button class="d" id="retb"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg> Apagar antigas</button></div>
   <div class="bar"><button class="d" id="apag"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg> Apagar todas as listas</button></div></div>

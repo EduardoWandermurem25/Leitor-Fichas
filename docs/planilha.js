@@ -5,6 +5,9 @@ const $ = id => document.getElementById(id);
 const N = Nucleo, { CAMPOS, ROT, FONTES, FK, validoK, mask, consolidar, cpfOk, dataOk, dig, norm, regiao } = N;
 const App = window.AppFotos, hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 let pend = [], saved = carregar(), busy = false;
+/* conferência em andamento: guardada no navegador para não se perder se a página fechar ou a leitura falhar */
+let rasc = (() => { try { const x = JSON.parse(localStorage.getItem('rascunho.v1') || 'null'); return x && Array.isArray(x.linhas) && x.linhas.length ? x : null; } catch (e) { return null; } })(), rascT = null;
+function salvarRascunho() { clearTimeout(rascT); rascT = setTimeout(() => { try { if (pend.length) localStorage.setItem('rascunho.v1', JSON.stringify({ em: Date.now(), linhas: pend }, (k, v) => (k === 'crops' ? undefined : v))); else if (!rasc) localStorage.removeItem('rascunho.v1'); } catch (e) { /* armazenamento cheio: segue sem rascunho */ } }, 400); }
 function carregar() { try { return JSON.parse(localStorage.getItem('reg.v1') || '[]'); } catch (e) { return []; } }
 function gravar() { try { localStorage.setItem('reg.v1', JSON.stringify(saved)); } catch (e) { msg('Não foi possível gravar no navegador. Exporte o CSV agora.'); } }
 N.setHistorico(() => saved);
@@ -37,11 +40,11 @@ function marcarDif(el,x,ref){x=String(x||"");ref=String(ref||"");const n=x.lengt
 App.aoDesenhar = (f, d) => {
   const b = document.createElement('div'); b.className = 'ac';
   const st = document.createElement('span'); st.className = 'note';
-  st.textContent = f.lendo ? 'lendo…' : f.lido ? '✔ lida' : f.proc ? (f.nit != null && f.nit < 25 ? '⚠ borrada?' : '✔ recortada') : f.tentou ? 'recorte manual' : 'original';
+  st.textContent = f.lendo ? 'lendo…' : f.erro ? '✖ ' + String(f.erro).slice(0, 140) : f.lido ? '✔ lida' : f.proc ? (f.nit != null && f.nit < 25 ? '⚠ borrada?' : '✔ recortada') : f.tentou ? 'recorte manual' : 'original';
   const e = document.createElement('button'); e.textContent = 'Recortar'; e.onclick = () => Editor.abrir(f);
   const l = document.createElement('button'); l.textContent = 'Colunas'; l.title = 'Marcar as colunas de nome, CPF e nascimento nesta foto'; l.onclick = () => Layout.abrir(f);
   const t = document.createElement('button'); t.textContent = 'Digitar'; t.title = 'Digitar esta ficha olhando a foto ampliada (sem OCR, sem custo)'; t.onclick = () => digitar(f);
-  b.append(st, e, t, l); d.appendChild(b);
+  b.append(st); if (f.erro && !f.lendo) { const r = document.createElement('button'); r.className = 'p'; r.textContent = 'Tentar novamente'; r.title = 'Lê esta foto de novo (os dados já lidos são mantidos)'; r.onclick = () => { f.ok = true; lerTodas(true, f); }; b.append(r); } b.append(e, t, l); d.appendChild(b);
 };
 App.aoRemover = f => { pend.filter(r => r.foto === f.id).forEach(freeRow); pend = pend.filter(r => r.foto !== f.id); desenharPend(); };
 App.aoReceber = async f => {
@@ -85,24 +88,32 @@ $('difecha').onclick = () => { $('di').hidden = true; };
 $('ldig').onclick = () => { const f = App.fotos.find(x => !x.lido) || App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } digitar(f); };
 
 /* ---------- leitura ---------- */
-async function lerTodas(manual) {
+let avisou = false;
+Leitura.status = (p, t) => { $('pst').textContent = t; if (!avisou) { avisou = true; msg(t, 'info'); } };
+$('lcanc').onclick = () => { Leitura.abortar(); $('lcanc').hidden = true; };
+async function lerTodas(manual, somente) {
   if (busy) return; const P = provs();
   if (!P.length) { msg('Sem leitura automática configurada. Use “Digitar” na foto: a página valida CPF e data enquanto você digita.'); return; }
-  const todas = App.fotos.filter(f => !f.lido); if (manual) todas.forEach(f => { if (f.nit != null && f.nit < 25) f.ok = true; });
+  const todas = somente ? [somente] : App.fotos.filter(f => !f.lido && !f.lendo); if (manual) todas.forEach(f => { if (f.nit != null && f.nit < 25) f.ok = true; });
   const fila = todas.filter(f => f.nit == null || f.nit >= 25 || f.ok), ret = todas.length - fila.length;
   if (!fila.length) { msg(ret ? ret + ' foto(s) parece(m) borrada(s). Refaça a foto ou toque em “Ler fichas” para ler mesmo assim.' : 'Nenhuma foto nova para ler.'); return; }
-  busy = true; desenharPend(); let falhou = false; $('ler').classList.add('load'); $('ler').disabled = true;
+  busy = true; desenharPend(); let falhou = 0, cancelou = false; $('ler').classList.add('load'); $('ler').disabled = true; $('lcanc').hidden = false; Leitura.novoSinal();
   for (let n = 0; n < fila.length; n++) {
-    const f = fila[n]; f.lendo = true; App.redesenhar(); msg('Lendo foto ' + (n + 1) + ' de ' + fila.length + '…');
+    const f = fila[n]; f.lendo = true; f.erro = ''; avisou = false; App.redesenhar(); msg('Lendo foto ' + (n + 1) + ' de ' + fila.length + '…');
     try {
       const rows = await Leitura.lerFoto(f, P, (p, t) => { $('pst').textContent = p + ': ' + t; });
       if ($('cauto').checked) await relerDuvidosos(rows, P[0]);
-      pend = pend.concat(rows); f.lido = true; f.esp = rows.length;
-    } catch (e) { falhou = true; msg('Erro na leitura: ' + (e && e.message || 'tente de novo') + '.'); }
+      const antes = pend.filter(r => r.foto === f.id); // reler a mesma foto substitui a leitura anterior em vez de duplicar linhas
+      if (antes.length) { antes.forEach(freeRow); pend = pend.filter(r => r.foto !== f.id); msg('A leitura anterior desta foto foi substituída.', 'info'); }
+      pend = pend.concat(rows); f.lido = true; f.esp = rows.length; $('pst').textContent = '';
+    } catch (e) {
+      if (e && e.cancelado) { f.lendo = false; App.redesenhar(); cancelou = true; msg('Leitura cancelada. As linhas já lidas foram mantidas.', 'info'); break; }
+      falhou++; f.erro = (e && e.message) || 'erro desconhecido'; msg('Erro na leitura: ' + f.erro + ' Nada foi perdido: use “Tentar novamente” na foto.', 'erro');
+    }
     f.lendo = false; App.redesenhar(); desenharPend();
   }
-  busy = false; $('ler').classList.remove('load'); $('ler').disabled = false; desenharPend();
-  if (!falhou) { msg(pend.length ? pend.length + ' linha(s) lida(s). Confira cada uma na seção 3 antes de adicionar à planilha.' : 'Nenhuma linha encontrada. Ajuste as colunas, refaça a foto ou use “Digitar ficha”.'); if (pend.length) ver(); }
+  busy = false; $('ler').classList.remove('load'); $('ler').disabled = false; $('lcanc').hidden = true; $('pst').textContent = ''; App.redesenhar(); desenharPend();
+  if (!falhou && !cancelou) { msg(pend.length ? pend.length + ' linha(s) lida(s). Confira cada uma na seção 3 antes de adicionar à planilha.' : 'Nenhuma linha encontrada. Ajuste as colunas, refaça a foto ou use “Digitar ficha”.'); if (pend.length) ver(); }
 }
 async function relerDuvidosos(rows, prov) {
   let n = 0;
@@ -139,11 +150,15 @@ function desenharPend() {
   });
   const pr = pend.filter(r => r.conf && !pendBloq(r)).length, aw = pend.filter(r => !pendBloq(r) && !r.conf).length, bl = pend.length - pr - aw;
   $('rsum').textContent = pend.length ? pr + ' confirmada(s) · ' + aw + ' sem dúvidas aguardando confirmação · ' + bl + ' para resolver' : '';
-  $('cfall').disabled = !aw; rotulo($('send'), pr ? 'Adicionar ' + pr + ' à lista' : 'Adicionar à lista'); $('send').disabled = !pr || busy; $('rev').hidden = !pend.length; $('revvazio').hidden = !!pend.length;
+  $('cfall').disabled = !aw; rotulo($('send'), pr ? 'Adicionar ' + pr + ' à lista' : 'Adicionar à lista'); $('send').disabled = !pr || busy; $('rev').hidden = !pend.length; $('revvazio').hidden = !!pend.length || !!rasc; $('rascbox').hidden = !(rasc && !pend.length);
+  if (rasc && !pend.length) $('rasct').textContent = rasc.linhas.length + ' linha(s) salva(s) em ' + new Date(rasc.em).toLocaleString('pt-BR') + '. As fotos não são restauradas, mas as leituras e as suas correções sim.';
+  salvarRascunho();
   document.querySelectorAll('.nbadge').forEach(e => { e.hidden = !pend.length; e.textContent = pend.length; });
 }
 $('cfall').onclick = () => { let n = 0; pend.forEach(r => { if (!pendBloq(r) && !r.conf) { r.conf = true; r.log.push({ campo: 'linha', tipo: 'confirmada', de: '', para: '', em: Date.now() }); n++; } }); desenharPend(); msg(n + ' registro(s) confirmado(s). Confirme apenas o que você conferiu com a ficha.'); };
-$('clr').onclick = () => { if (!pend.length) return; confirmar('Descartar conferência', 'As ' + pend.length + ' linha(s) em conferência serão descartadas. As fotos continuam na tela.', 'Descartar', () => { pend.forEach(freeRow); pend = []; App.fotos.forEach(f => { f.lido = false; }); App.redesenhar(); desenharPend(); msg('Conferência descartada.', 'info'); }); };
+$('rrec').onclick = () => { if (!rasc) return; pend = rasc.linhas.map(r => Object.assign(r, { crops: {} })); const n = pend.length; rasc = null; desenharPend(); msg(n + ' linha(s) recuperada(s). Confira antes de adicionar à lista.', 'ok'); };
+$('rdesc').onclick = () => confirmar('Descartar rascunho', 'A conferência salva neste navegador será apagada.', 'Descartar', () => { rasc = null; try { localStorage.removeItem('rascunho.v1'); } catch (e) { } desenharPend(); msg('Rascunho descartado.', 'info'); });
+$('clr').onclick = () => { if (!pend.length) return; confirmar('Descartar conferência', 'As ' + pend.length + ' linha(s) em conferência serão descartadas. As fotos continuam na tela.', 'Descartar', () => { pend.forEach(freeRow); pend = []; Leitura.limparCache(); App.fotos.forEach(f => { f.lido = false; }); App.redesenhar(); desenharPend(); msg('Conferência descartada.', 'info'); }); };
 
 /* ---------- central de divergências ---------- */
 let rcR = null, rcK = null;
@@ -240,9 +255,10 @@ function mostrarRel(V) { const el = $('rep'); el.textContent = ''; if (!V.bloq.l
 $('send').onclick = () => {
   const V = verificar(); mostrarRel(V); if (!V.prontas.length) { msg('Nenhum registro está pronto. Veja o relatório de verificação.', 'erro'); return; }
   const dest = $('dest').value && $('dest').value !== '__nova' ? $('dest').value : sel, L = listas.find(l => l.id === dest) || listaAtual();
-  V.prontas.forEach(r => { saved.push({ id: hex(8), lista: L.id, nome: r.nome, cpf: r.cpf, nascimento: r.nascimento, em: Date.now(), ficha: r.ficha, linha: r.n, orig: r.orig, nv0: r.nv0, res: r.res, log: r.log.slice(-20) }); freeRow(r); });
+  let jaTinha = 0; const enviadas = [];
+  V.prontas.forEach(r => { if (saved.some(x => x.lista === L.id && x.ficha === r.ficha && x.linha === r.n)) { jaTinha++; enviadas.push(r); return; } enviadas.push(r); saved.push({ id: hex(8), lista: L.id, nome: r.nome, cpf: r.cpf, nascimento: r.nascimento, em: Date.now(), ficha: r.ficha, linha: r.n, orig: r.orig, nv0: r.nv0, res: r.res, log: r.log.slice(-20) }); freeRow(r); });
   pend = pend.filter(r => !V.prontas.includes(r)); sel = L.id; gravar(); gravarListas(); desenharPend(); desenharListas(); desenharSalvos(); preencherDest(); mostrarRel(verificar());
-  msg(plural(V.prontas.length) + ' adicionada(s) à lista “' + L.nome + '”.' + (pend.length ? ' Ainda em conferência: ' + pend.length + '.' : ''), 'ok');
+  msg(plural(V.prontas.length - jaTinha) + ' adicionada(s) à lista “' + L.nome + '”.' + (jaTinha ? ' ' + jaTinha + ' já estava(m) na lista e não foi(ram) duplicada(s).' : '') + (pend.length ? ' Ainda em conferência: ' + pend.length + '.' : ''), 'ok');
 };
 const FILT = r => { const v = $('flt').value; return v === 'alerta' ? (!cpfOk(r.cpf) || !dataOk(r.nascimento)) : v === 'corr' ? !!(r.orig && CAMPOS.some(k => r[k] !== r.orig[k])) : true; };
 function desenharSalvos() {
@@ -286,8 +302,9 @@ $('ctest').onclick = async () => {
 };
 Leitura.aoUso = u => { $('uso').textContent = 'Chamadas neste mês (só deste navegador): Google ' + (u.google || 0) + ', Azure ' + (u.azure || 0) + ', Gemini ' + (u.gemini || 0) + '.' + ((u.google || 0) >= 800 ? ' Perto do limite gratuito do Google: confira a cota no console.' : ''); };
 Leitura.aoUso(Leitura.Uso.ler());
+[['grpm', 'g.rpm', 8], ['gconc', 'g.conc', 1], ['gtent', 'g.tent', 5], ['gdia', 'g.dia', 0]].forEach(([id, k, pad]) => { const el = $(id); el.value = localStorage.getItem(k) || pad; el.addEventListener('change', () => { const v = Math.max(0, Math.round(+el.value || 0)); localStorage.setItem(k, v); msg('Ajuste salvo.', 'ok'); }); });
 $('ler').onclick = () => lerTodas(true);
 $('lcal').onclick = () => { const f = App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } Layout.abrir(f); };
 window.Planilha = { aplicar, confirmarLinha, verificar, toCsv, irPara, get pend() { return pend; }, set pend(v) { pend = v; desenharPend(); }, get saved() { return saved; }, get listas() { return listas; }, get sel() { return sel; }, lerTodas, desenharSalvos };
-gravar(); gravarListas(); preencherDest(); desenharPend(); desenharSalvos(); irPara('fotos');
+gravar(); gravarListas(); preencherDest(); desenharPend(); desenharSalvos(); irPara('fotos'); if (rasc) msg('Há uma conferência não finalizada. Abra “Conferência” para recuperar.', 'info');
 })();

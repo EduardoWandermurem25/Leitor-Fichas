@@ -23,7 +23,7 @@ p{margin:6px 0}.mut{color:var(--mut)}.grow{flex:1}.sr{position:absolute;width:1p
 .card{background:var(--surface);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);padding:20px;margin:14px 0}
 .chead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:6px}.count{color:var(--mut);font-weight:500}
 .topo{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}.qrbox{background:#fff;padding:12px;border-radius:12px;line-height:0;border:1px solid var(--bd);min-width:120px;min-height:120px}
-.split{display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}.split{display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .vazio{text-align:center;padding:34px 16px}.vazio h2,.vazio h3{justify-content:center;margin:8px 0 4px}.vazio .i.big{margin:0 auto}
 .sumario{font-weight:600}
 /* passos */
@@ -40,7 +40,7 @@ button:hover:not(:disabled),.btn:hover{background:var(--surface2)}button:active:
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 button.load{position:relative;color:transparent}button.load::after{content:"";position:absolute;width:16px;height:16px;border:2px solid var(--ac);border-top-color:transparent;border-radius:50%;animation:gira .7s linear infinite}.p.load::after{border-color:#fff;border-top-color:transparent}
 @keyframes gira{to{transform:rotate(360deg)}}
-input[type=text],input[type=password],select{font:inherit;width:100%;padding:9px 11px;border:1px solid var(--bd);border-radius:10px;background:var(--surface);color:var(--tx);min-height:40px}
+input[type=text],input[type=password],input[type=number],select{font:inherit;width:100%;padding:9px 11px;border:1px solid var(--bd);border-radius:10px;background:var(--surface);color:var(--tx);min-height:40px}
 input:focus,select:focus{outline:2px solid var(--ac);outline-offset:0;border-color:transparent}
 .bar select,.opts select,.bar input{width:auto}.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.bar.end{justify-content:flex-end}
 .cmp{display:block;margin:12px 0 4px;font-size:.85rem;font-weight:500;color:var(--mut)}.erro{color:var(--err);font-size:.88rem;min-height:1.2em;margin:8px 0 0}
