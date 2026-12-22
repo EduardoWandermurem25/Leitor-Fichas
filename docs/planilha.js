@@ -40,7 +40,7 @@ function marcarDif(el,x,ref){x=String(x||"");ref=String(ref||"");const n=x.lengt
 App.aoDesenhar = (f, d) => {
   const b = document.createElement('div'); b.className = 'ac';
   const st = document.createElement('span'); st.className = 'note';
-  st.textContent = f.lendo ? 'lendo…' : f.erro ? '✖ ' + String(f.erro).slice(0, 140) : f.lido ? '✔ lida' : f.proc ? (f.nit != null && f.nit < 25 ? '⚠ borrada?' : '✔ recortada') : f.tentou ? 'recorte manual' : 'original';
+  st.textContent = f.lendo ? 'lendo…' : f.erro ? '✖ ' + String(f.erro).slice(0, 220) : f.lido ? '✔ lida' : f.proc ? (f.nit != null && f.nit < 25 ? '⚠ borrada?' : '✔ recortada') : f.tentou ? 'recorte manual' : 'original';
   const e = document.createElement('button'); e.textContent = 'Recortar'; e.onclick = () => Editor.abrir(f);
   const l = document.createElement('button'); l.textContent = 'Colunas'; l.title = 'Marcar as colunas de nome, CPF e nascimento nesta foto'; l.onclick = () => Layout.abrir(f);
   const t = document.createElement('button'); t.textContent = 'Digitar'; t.title = 'Digitar esta ficha olhando a foto ampliada (sem OCR, sem custo)'; t.onclick = () => digitar(f);
@@ -90,29 +90,40 @@ $('ldig').onclick = () => { const f = App.fotos.find(x => !x.lido) || App.fotos[
 /* ---------- leitura ---------- */
 let avisou = false;
 Leitura.status = (p, t) => { $('pst').textContent = t; if (!avisou) { avisou = true; msg(t, 'info'); } };
-$('lcanc').onclick = () => { Leitura.abortar(); $('lcanc').hidden = true; };
-async function lerTodas(manual, somente) {
-  if (busy) return; const P = provs();
+const ESPERAS = [120, 300, 600]; let rep = null;
+function cancelarRep() { if (rep) { clearTimeout(rep.t); clearInterval(rep.iv); rep = null; $('pst').textContent = ''; if (!busy) $('lcanc').hidden = true; } }
+function agendarRep(fs, ciclo) {
+  if (!$('gauto').checked || ciclo >= ESPERAS.length || !fs.length) return; cancelarRep();
+  const seg = ESPERAS[ciclo], fim = Date.now() + seg * 1000; $('lcanc').hidden = false;
+  const mostra = () => { $('pst').textContent = 'Gemini sobrecarregado. Nova tentativa automática em ' + Math.max(0, Math.ceil((fim - Date.now()) / 1000)) + ' s (' + (ciclo + 1) + '/' + ESPERAS.length + '). Cancele para parar.'; };
+  rep = { iv: setInterval(mostra, 1000), t: setTimeout(() => { cancelarRep(); const lista = fs.filter(f => f.erro && !f.lido && App.fotos.includes(f)); if (lista.length) lerTodas(true, lista, ciclo + 1); }, seg * 1000) }; mostra();
+  msg('O Gemini está sobrecarregado. Vou tentar de novo sozinho em ' + (seg / 60) + ' min. Nada foi perdido.', 'info');
+}
+$('lcanc').onclick = () => { Leitura.abortar(); cancelarRep(); $('lcanc').hidden = true; };
+async function lerTodas(manual, somente, ciclo) {
+  if (busy) return; cancelarRep(); ciclo = ciclo || 0; const P = provs();
   if (!P.length) { msg('Sem leitura automática configurada. Use “Digitar” na foto: a página valida CPF e data enquanto você digita.'); return; }
-  const todas = somente ? [somente] : App.fotos.filter(f => !f.lido && !f.lendo); if (manual) todas.forEach(f => { if (f.nit != null && f.nit < 25) f.ok = true; });
+  const todas = somente ? [].concat(somente) : App.fotos.filter(f => !f.lido && !f.lendo); if (manual) todas.forEach(f => { if (f.nit != null && f.nit < 25) f.ok = true; });
   const fila = todas.filter(f => f.nit == null || f.nit >= 25 || f.ok), ret = todas.length - fila.length;
   if (!fila.length) { msg(ret ? ret + ' foto(s) parece(m) borrada(s). Refaça a foto ou toque em “Ler fichas” para ler mesmo assim.' : 'Nenhuma foto nova para ler.'); return; }
-  busy = true; desenharPend(); let falhou = 0, cancelou = false; $('ler').classList.add('load'); $('ler').disabled = true; $('lcanc').hidden = false; Leitura.novoSinal();
+  busy = true; desenharPend(); let falhou = 0, cancelou = false, tempor = false; const falhas = []; $('ler').classList.add('load'); $('ler').disabled = true; $('lcanc').hidden = false; Leitura.novoSinal();
   for (let n = 0; n < fila.length; n++) {
     const f = fila[n]; f.lendo = true; f.erro = ''; avisou = false; App.redesenhar(); msg('Lendo foto ' + (n + 1) + ' de ' + fila.length + '…');
     try {
       const rows = await Leitura.lerFoto(f, P, (p, t) => { $('pst').textContent = p + ': ' + t; });
+      const usado = Leitura.ultimoModelo; if (usado && cfg.gmodel && usado !== cfg.gmodel && P.includes('gemini')) msg('Esta foto foi lida pelo modelo reserva ' + usado + ' (o principal estava sobrecarregado).', 'info');
       if ($('cauto').checked) await relerDuvidosos(rows, P[0]);
       const antes = pend.filter(r => r.foto === f.id); // reler a mesma foto substitui a leitura anterior em vez de duplicar linhas
       if (antes.length) { antes.forEach(freeRow); pend = pend.filter(r => r.foto !== f.id); msg('A leitura anterior desta foto foi substituída.', 'info'); }
       pend = pend.concat(rows); f.lido = true; f.esp = rows.length; $('pst').textContent = '';
     } catch (e) {
       if (e && e.cancelado) { f.lendo = false; App.redesenhar(); cancelou = true; msg('Leitura cancelada. As linhas já lidas foram mantidas.', 'info'); break; }
-      falhou++; f.erro = (e && e.message) || 'erro desconhecido'; msg('Erro na leitura: ' + f.erro + ' Nada foi perdido: use “Tentar novamente” na foto.', 'erro');
+      falhou++; falhas.push(f); if (e && e.manual) tempor = true; f.erro = (e && e.message) || 'erro desconhecido'; msg('Erro na leitura: ' + f.erro + ' Nada foi perdido: use “Tentar novamente” na foto.', 'erro');
     }
     f.lendo = false; App.redesenhar(); desenharPend();
   }
   busy = false; $('ler').classList.remove('load'); $('ler').disabled = false; $('lcanc').hidden = true; $('pst').textContent = ''; App.redesenhar(); desenharPend();
+  if (falhou && !cancelou && tempor) agendarRep(falhas, ciclo);
   if (!falhou && !cancelou) { msg(pend.length ? pend.length + ' linha(s) lida(s). Confira cada uma na seção 3 antes de adicionar à planilha.' : 'Nenhuma linha encontrada. Ajuste as colunas, refaça a foto ou use “Digitar ficha”.'); if (pend.length) ver(); }
 }
 async function relerDuvidosos(rows, prov) {
@@ -170,7 +181,7 @@ function abrirRC(r, k) {
   $('rcm').textContent = 'Pontuação ' + s.score + '/100 (' + { g: 'verde', y: 'amarelo', r: 'vermelho' }[s.nivel] + '). Heurística de apoio, não é probabilidade de acerto.';
   const im = $('rci'); if (r.crops[k]) { im.src = r.crops[k].url; im.hidden = false; } else { im.removeAttribute('src'); im.hidden = true; }
   $('rcf').src = f ? ((f.proc && f.proc.url) || f.url) : '';
-  const tb = $('rcl'); tb.textContent = ''; r.src[k].forEach(x => { const tr = tb.insertRow(); tr.insertCell().textContent = FONTES[x.s] + (x.m && x.m !== x.s ? ' (' + x.m + ')' : ''); { const c = tr.insertCell(); if (x.ileg) c.textContent = '(ilegível)'; else marcarDif(c, FK[k](x.v), r[k]); } tr.insertCell().textContent = x.c == null ? '—' : Math.round(x.c * 100) + '%'; });
+  const tb = $('rcl'); tb.textContent = ''; r.src[k].forEach(x => { const tr = tb.insertRow(); tr.insertCell().textContent = FONTES[x.s] + (x.modelo ? ' · ' + x.modelo : x.m && x.m !== x.s ? ' (' + x.m + ')' : ''); { const c = tr.insertCell(); if (x.ileg) c.textContent = '(ilegível)'; else marcarDif(c, FK[k](x.v), r[k]); } tr.insertCell().textContent = x.c == null ? '—' : Math.round(x.c * 100) + '%'; });
   $('rcmot').textContent = (im.hidden ? 'Sem recorte automático deste campo: use a ficha inteira. ' : '') + s.motivos.join(' ');
   const a = $('rca'); a.textContent = ''; (r.alt[k] || []).forEach(x => a.appendChild(chipB(x.v + ' (' + x.why + ')', () => { if (aplicar(r, k, x.v, 'escolhido')) rcNext(0); })));
   if (!(r.alt[k] || []).length) a.textContent = 'Sem alternativas com evidência na imagem.';
@@ -290,10 +301,16 @@ $('retb').onclick = () => { const dias = +$('ret').value, lim = Date.now() - dia
   confirmar('Apagar pessoas antigas', n + ' pessoa(s) adicionadas há mais de ' + dias + ' dias serão apagadas das listas.', 'Apagar', () => { saved = saved.filter(r => !r.em || r.em >= lim); gravar(); desenharListas(); desenharSalvos(); preencherDest(); msg(n + ' pessoa(s) apagada(s).', 'ok'); }); };
 
 /* ---------- configuração ---------- */
-const cfg = Leitura.cfg; $('cu').value = cfg.url; $('ct').value = cfg.token; $('cgk').value = cfg.gkey; $('cgm').value = cfg.gmodel; $('cauto').checked = false;
+const cfg = Leitura.cfg; $('cu').value = cfg.url; $('ct').value = cfg.token; $('cgk').value = cfg.gkey; $('cgm').value = cfg.gmodel; $('cgr').value = cfg.greserva.join(', '); $('gauto').checked = localStorage.getItem('g.auto') !== '0';
+$('gauto').addEventListener('change', () => { localStorage.setItem('g.auto', $('gauto').checked ? '1' : '0'); if (!$('gauto').checked) cancelarRep(); });
+$('cgr').addEventListener('change', () => { cfg.greserva = $('cgr').value; msg('Modelos reserva salvos.', 'ok'); });
+$('cmod').onclick = async () => { const b = $('cmod'); cfg.gkey = $('cgk').value; b.classList.add('load'); b.disabled = true; $('cmst').textContent = '';
+  try { const ms = await Leitura.listarModelos(); $('cgml').textContent = ''; ms.forEach(m => { const o = document.createElement('option'); o.value = m; $('cgml').appendChild(o); }); $('cmst').textContent = ms.length ? ms.length + ' modelo(s) disponíveis: ' + ms.slice(0, 8).join(', ') + (ms.length > 8 ? '…' : '') + '. Clique nos campos de modelo para escolher.' : 'Nenhum modelo com generateContent encontrado para esta chave.'; }
+  catch (e) { $('cmst').textContent = 'Falha: ' + (e && e.message || 'erro') + '.'; }
+  finally { b.classList.remove('load'); b.disabled = false; } }; $('cauto').checked = false;
 $('ctest').onclick = async () => {
   const bt = $('ctest'); bt.classList.add('load'); bt.disabled = true;
-  cfg.url = $('cu').value; cfg.token = $('ct').value; cfg.gkey = $('cgk').value; cfg.gmodel = $('cgm').value; const out = $('cprov'); out.textContent = ''; $('cst').textContent = 'Testando…';
+  cfg.url = $('cu').value; cfg.token = $('ct').value; cfg.gkey = $('cgk').value; cfg.gmodel = $('cgm').value; cfg.greserva = $('cgr').value; const out = $('cprov'); out.textContent = ''; $('cst').textContent = 'Testando…';
   try { const ps = await Leitura.testar(); if (!ps.length) { $('cst').textContent = 'Servidor conectado, mas sem provedor configurado.'; return; }
     ps.forEach((p, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = p; c.checked = true; l.append(c, ' ' + (p === 'gemini' ? 'Gemini (somente fichas fictícias)' : FONTES[p] || p)); out.appendChild(l); });
     $('cst').textContent = 'Conectado. Provedores: ' + ps.join(', ') + '.'; }

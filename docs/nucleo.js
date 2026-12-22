@@ -41,7 +41,7 @@ const avgC=a=>a.length?a.reduce((s,x)=>s+(x.c==null?.5:x.c),0)/a.length:0;
 const cpfSim=(x,y)=>{const a=dig(x),b=dig(y);if(a.length!==11||b.length!==11)return 0;let n=0;for(let i=0;i<11;i++)if(a[i]===b[i])n++;return n/11};
 function cpfHip(r){return r.ev&&r.ev.cpf&&r.ev.cpf.length&&dig(r.cpf).length===11?cpfSug(r.cpf,true,r.ev.cpf):[]}
 function leit(s,o,k){const ileg=(o.ilegivel||[]).includes(k)||o[k]==null||String(o[k]).trim()==="";
- return{s,m:s,v:o[k]==null?"":String(o[k]).trim(),c:o.confianca&&typeof o.confianca==="object"?cn(o.confianca[k]):null,ileg,
+ return{s,m:s,modelo:o.modelo||'',v:o[k]==null?"":String(o[k]).trim(),c:o.confianca&&typeof o.confianca==="object"?cn(o.confianca[k]):null,ileg,
   dub:k==="cpf"&&Array.isArray(o.digitos_duvidosos)?o.digitos_duvidosos.map(Number).filter(n=>n>=1&&n<=11):[],
   alt:k==="nome"?(Array.isArray(o.alternativas_nome)?o.alternativas_nome:[]):k==="cpf"?(Array.isArray(o.alternativas_cpf)?o.alternativas_cpf:[]):[],
   amb:k==="nascimento"&&!!o.data_ambigua,raw:k==="nascimento"?String(o.nascimento_original||""):"",opc:[]}}

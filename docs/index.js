@@ -17,9 +17,10 @@ export default {
     if (!ok) return resp({ erro: 'origem não permitida' }, 403);
     const tok = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
     if (!env.ACCESS_TOKEN || !igual(tok, env.ACCESS_TOKEN)) return resp({ erro: 'não autorizado' }, 401);
+    const modelos = [env.GEMINI_MODEL, ...String(env.GEMINI_MODEL_RESERVA || '').split(',').map(x => x.trim())].filter(Boolean);
     const url = new URL(req.url), az = env.AZURE_KEY && env.AZURE_ENDPOINT ? env.AZURE_ENDPOINT.replace(/\/$/, '') : null;
 
-    if (req.method === 'GET' && url.pathname === '/config') return resp({ provedores: [env.GOOGLE_KEY && 'google', az && 'azure', env.GEMINI_KEY && env.GEMINI_MODEL && 'gemini'].filter(Boolean) });
+    if (req.method === 'GET' && url.pathname === '/config') return resp({ provedores: [env.GOOGLE_KEY && 'google', az && 'azure', env.GEMINI_KEY && env.GEMINI_MODEL && 'gemini'].filter(Boolean), modelos_gemini: modelos.length });
 
     if (req.method === 'POST' && (url.pathname === '/google' || url.pathname === '/azure' || url.pathname === '/gemini')) {
       const b64 = await req.text();
@@ -28,11 +29,13 @@ export default {
       if (b64.indexOf('"') >= 0 || b64.indexOf('\\') >= 0) return resp({ erro: 'conteúdo inválido' }, 400);
       if (url.pathname === '/gemini') {
         if (!env.GEMINI_KEY || !env.GEMINI_MODEL) return resp({ erro: 'provedor não configurado' }, 404);
+        const mi = +(url.searchParams.get('m') || 0), modelo = modelos[mi];
+        if (!Number.isInteger(mi) || !modelo) return resp({ erro: 'modelo inválido' }, 400);
         const modo = url.searchParams.get('modo') || 'ficha';
         if (modo !== 'ficha' && !ROTULO[modo]) return resp({ erro: 'modo inválido' }, 400);
         const prompt = modo === 'ficha' ? PROMPT_FICHA : promptCampo(modo);
         const corpo = '{"contents":[{"parts":[{"inline_data":{"mime_type":"image/jpeg","data":"' + b64 + '"}},{"text":' + JSON.stringify(prompt) + '}]}],"generationConfig":{"temperature":0,"responseMimeType":"application/json"}}';
-        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(env.GEMINI_MODEL) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, body: corpo });
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_KEY }, body: corpo });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) return resp({ erro: 'gemini ' + r.status, upstream: r.status, estado: String((j.error && j.error.status) || ''), msg: String((j.error && j.error.message) || '').slice(0, 200), detalhes: Array.isArray(j.error && j.error.details) ? j.error.details.slice(0, 4) : [], retryAfter: r.headers.get('retry-after') }, 502);
         const partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];

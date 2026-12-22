@@ -48,6 +48,7 @@ const cfg = {
   get url() { return (localStorage.getItem('ocr.url') || '').replace(/\/$/, ''); }, set url(v) { localStorage.setItem('ocr.url', v.trim()); },
   get token() { return sessionStorage.getItem('ocr.tok') || ''; }, set token(v) { sessionStorage.setItem('ocr.tok', v); },
   get gkey() { return sessionStorage.getItem('ocr.gkey') || ''; }, set gkey(v) { sessionStorage.setItem('ocr.gkey', v.trim()); },
+  get greserva() { return (localStorage.getItem('g.reserva') || '').split(',').map(x => x.trim()).filter(Boolean); }, set greserva(v) { localStorage.setItem('g.reserva', String(v || '')); }, nmodelos: 1,
   get gmodel() { return localStorage.getItem('ocr.gmodel') || ''; }, set gmodel(v) { localStorage.setItem('ocr.gmodel', v.trim()); },
   disponiveis: [], layout: JSON.parse(localStorage.getItem('ocr.layout') || 'null')
 };
@@ -83,7 +84,7 @@ function jsonDe(t) { // aceita JSON puro ou dentro de ```
   if (i < 0 || j < i) throw new Error('resposta do Gemini sem JSON'); return JSON.parse(t.slice(i, j + 1));
 }
 const trocaCaixa = c => (Array.isArray(c) && c.length === 4 ? [c[1], c[0], c[3], c[2]] : null); // Gemini: [ymin,xmin,ymax,xmax] -> [x0,y0,x1,y1]
-function deGemini(o) { const cx = o.caixa || {}; return Object.assign({}, o, { caixa: { nome: trocaCaixa(cx.nome), cpf: trocaCaixa(cx.cpf), nascimento: trocaCaixa(cx.nascimento) } }); }
+function deGemini(o) { const cx = o.caixa || {}; return Object.assign({}, o, { modelo: (window.Leitura && window.Leitura.ultimoModelo) || '', caixa: { nome: trocaCaixa(cx.nome), cpf: trocaCaixa(cx.cpf), nascimento: trocaCaixa(cx.nascimento) } }); }
 const REGRAS_G = 'Transcreva exatamente o que está escrito; NÃO complete nem deduza informação ilegível (use null e liste em "ilegivel"); NÃO corrija o CPF para que ele fique válido; nomes brasileiros e estrangeiros são comuns: preserve acentos e não troque um sobrenome raro por um mais comum; "confianca" deve ser honesta; em "nascimento" use DD/MM/AAAA (padrão brasileiro) e em "nascimento_original" a data exatamente como escrita; marque "data_ambigua" se dia e mês puderem ser lidos de outra forma. Ignore cabeçalhos e assinaturas.';
 const PROMPT_FICHA = 'Você lê fichas manuscritas de presença em treinamento, no Brasil. Leia TODAS as linhas de trabalhadores, na ordem em que aparecem, e devolva SOMENTE um array JSON. Cada objeto: {"nome":string|null,"cpf":string|null,"nascimento":string|null,"nascimento_original":string|null,"confianca":{"nome":0-1,"cpf":0-1,"nascimento":0-1},"ilegivel":["nome"|"cpf"|"nascimento"],"alternativas_nome":[até 3],"alternativas_cpf":[até 3],"digitos_duvidosos":[posições de 1 a 11 do CPF],"data_ambigua":boolean,"linha_y":número de 0 a 1000,"caixa":{"nome":[ymin,xmin,ymax,xmax],"cpf":[ymin,xmin,ymax,xmax],"nascimento":[ymin,xmin,ymax,xmax]}}. "caixa" é o retângulo de cada campo, em milésimos da altura e da largura da imagem (0 a 1000), na ordem [ymin, xmin, ymax, xmax]. Regras: ' + REGRAS_G;
 const ROTULO_G = { nome: 'NOME completo', cpf: 'CPF (11 dígitos)', nascimento: 'DATA DE NASCIMENTO' };
@@ -155,27 +156,39 @@ async function geminiChamar(feitor) {
     lib(); if (fatal) throw fatal;
     if (r.ok) { GS.falhas = 0; return r.texto; }
     const i = infoErro(r.status, r.corpo, r.retryAfter); if (r.rede) { i.retry = true; i.rede = true; }
-    if (!i.retry || t >= GC.tent) { const er = new Error(textoErro(i) + (t > 1 ? ' (após ' + t + ' tentativas)' : '')); er.manual = i.retry; throw er; }
+    if (!i.retry || t >= GC.tent) { const er = new Error(textoErro(i) + (t > 1 ? ' (após ' + t + ' tentativas)' : '')); er.manual = i.retry; er.status = i.status; throw er; }
     GS.falhas++; const w = atrasoMs(t, i.dica); GS.pausaAte = Math.max(GS.pausaAte, Date.now() + w);
     if (window.Leitura && window.Leitura.status) window.Leitura.status('gemini', textoErro(i) + ' Nova tentativa em ' + Math.ceil(w / 1000) + ' s (' + t + '/' + GC.tent + ')…');
     await dormir(w, sinal);
   }
 }
-async function feitorDireto(corpo, sinal) {
+async function feitorDireto(corpo, sinal, modelo) {
   const c = new AbortController(), tm = setTimeout(() => c.abort(), 60000), ab = () => c.abort(); if (sinal) sinal.addEventListener('abort', ab, { once: true });
   try {
-    const r = await fetch(GURL(cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: corpo, signal: c.signal });
+    const r = await fetch(GURL(modelo || cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: corpo, signal: c.signal });
     const j = await r.json().catch(() => null), pt = (((j && j.candidates || [])[0] || {}).content || {}).parts;
     return { ok: r.ok, status: r.status, corpo: j, texto: (pt || []).map(x => x.text || '').join(''), retryAfter: r.headers && r.headers.get ? r.headers.get('retry-after') : null };
   } catch (e) { if (sinal && sinal.aborted) throw abortErr(); return { ok: false, status: 0, rede: true, corpo: null }; }
   finally { clearTimeout(tm); if (sinal) sinal.removeEventListener('abort', ab); }
 }
-async function feitorServidor(modo, dados, sinal) {
+async function feitorServidor(modo, dados, sinal, idx) {
   try {
-    const r = await req('/gemini?modo=' + encodeURIComponent(modo), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: dados, signal: sinal || undefined }), j = await r.json().catch(() => ({}));
+    const r = await req('/gemini?modo=' + encodeURIComponent(modo) + '&m=' + (idx || 0), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: dados, signal: sinal || undefined }), j = await r.json().catch(() => ({}));
     if (r.ok) return { ok: true, status: 200, texto: j.texto || '', corpo: j };
     return { ok: false, status: j.upstream || r.status, corpo: j, retryAfter: j.retryAfter };
   } catch (e) { if (sinal && sinal.aborted) throw abortErr(); if (/Chave de acesso|permissão|Configure/.test(e.message)) { const er = new Error(e.message); er.permanente = true; throw er; } return { ok: false, status: 0, rede: true, corpo: null }; }
+}
+async function comReservas(fazer) { // tenta o modelo principal; se continuar sobrecarregado, os modelos reserva (sempre Gemini)
+  const nomes = cfg.gkey && cfg.gmodel ? [cfg.gmodel, ...cfg.greserva.filter(m => m !== cfg.gmodel)] : Array.from({ length: Math.max(1, cfg.nmodelos) }, (_, i) => 'modelo #' + (i + 1) + ' do servidor');
+  let ultimo;
+  for (let i = 0; i < nomes.length; i++) {
+    try { const t = await fazer(i, nomes[i]); window.Leitura.ultimoModelo = nomes[i]; return t; }
+    catch (e) {
+      ultimo = e; const pode = e && !e.cancelado && !e.permanente && (e.manual || (i > 0 && e.status === 404)) && i < nomes.length - 1; if (!pode) throw e;
+      if (window.Leitura && window.Leitura.status) window.Leitura.status('gemini', 'O modelo ' + nomes[i] + ' continua indisponível. Tentando o modelo reserva ' + nomes[i + 1] + '…');
+    }
+  }
+  throw ultimo;
 }
 async function gemini(blob, modo) {
   const el = document.getElementById('ofict');
@@ -184,7 +197,7 @@ async function gemini(blob, modo) {
   if (GS.cache.has(chave)) return JSON.parse(GS.cache.get(chave)); // mesma imagem já lida: não gasta outra requisição
   const corpo = direto ? JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: dados } }, { text: modo === 'ficha' ? PROMPT_FICHA : promptCampo(modo) }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) : null;
   for (let tj = 1; tj <= 2; tj++) { // 2ª passada só se a resposta vier com JSON ilegível
-    const texto = await geminiChamar(sinal => (direto ? feitorDireto(corpo, sinal) : feitorServidor(modo, dados, sinal)));
+    const texto = await comReservas((idx, nome) => geminiChamar(sinal => (direto ? feitorDireto(corpo, sinal, nome) : feitorServidor(modo, dados, sinal, idx))));
     if (!texto) throw new Error('Gemini: resposta vazia ou bloqueada pelos filtros de segurança.');
     try { const o = jsonDe(texto); GS.cache.set(chave, JSON.stringify(o)); if (GS.cache.size > 30) GS.cache.delete(GS.cache.keys().next().value); return o; }
     catch (e) { if (tj === 2) throw new Error('O Gemini devolveu uma resposta que não pôde ser lida. Use “Tentar novamente”.'); }
@@ -219,9 +232,17 @@ const PROV = {
     throw new Error('Azure: tempo esgotado');
   }
 };
+async function listarModelos() {
+  if (!cfg.gkey) throw new Error('Informe a chave do Gemini (modo direto) para listar os modelos.');
+  let r; try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', { headers: { 'x-goog-api-key': cfg.gkey } }); } catch (e) { throw new Error(REDE_G); }
+  if (r.status === 400 || r.status === 401 || r.status === 403) throw new Error('Gemini: chave recusada (confira se é uma chave de API do AI Studio, sem espaços).');
+  if (!r.ok) throw new Error('Gemini: erro ' + r.status);
+  const j = await r.json().catch(() => ({}));
+  return (j.models || []).filter(m => /gemini/i.test(m.name || '') && (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
+}
 async function testar() {
   let ps = [];
-  if (cfg.url || cfg.token) { const r = await req('/config'); if (!r.ok) throw new Error('Servidor respondeu ' + r.status); ps = (await r.json()).provedores || []; }
+  if (cfg.url || cfg.token) { const r = await req('/config'); if (!r.ok) throw new Error('Servidor respondeu ' + r.status); const cj = await r.json(); ps = cj.provedores || []; cfg.nmodelos = +cj.modelos_gemini || 1; }
   if (cfg.gkey || cfg.gmodel) { if (!cfg.gkey || !cfg.gmodel) throw new Error('Para o modo direto, informe a chave E o modelo do Gemini.'); await testarGeminiDireto(); if (!ps.includes('gemini')) ps.push('gemini'); }
   if (!cfg.url && !cfg.token && !cfg.gkey) throw new Error('Informe o servidor e a chave de acesso (Cloudflare) OU a chave e o modelo do Gemini (modo direto).');
   cfg.disponiveis = ps; return ps;
@@ -242,7 +263,7 @@ async function lerFoto(f, provs, aoStatus) {
     if (x.status === 'fulfilled') listas.push({ p: provs[i], o: Array.isArray(x.value) ? extrairRegistros(x.value, cfg.layout).map(deRegistro) : x.value.linhas });
     else { aoStatus && aoStatus(provs[i], 'falhou: ' + (x.reason && x.reason.message || 'erro')); listas.push({ p: provs[i], o: null, erro: x.reason }); }
   });
-  const boas = listas.filter(l => l.o); if (!boas.length) { const er = listas.map(l => l.erro).find(x => x && x.cancelado) || (listas[0] && listas[0].erro); if (er && er.cancelado) throw er; throw new Error((er && er.message) || 'nenhuma leitura concluída'); }
+  const boas = listas.filter(l => l.o); if (!boas.length) { const er0 = listas.map(l => l.erro).find(x => x && x.manual); const er = listas.map(l => l.erro).find(x => x && x.cancelado) || (listas[0] && listas[0].erro); if (er && er.cancelado) throw er; const ne = new Error((er && er.message) || 'nenhuma leitura concluída'); ne.manual = !!(er0 || (er && er.manual)); throw ne; }
   const base = boas[0], rows = base.o.map(o => novaLinha([[base.p, o]], f));
   boas.slice(1).forEach(l => {
     alinhar(base.o, l.o).forEach(par => {
@@ -270,7 +291,7 @@ async function reler(r, k, prov) {
     r.src[k].push(leitCmp({ valor: tx, confianca: pal.length ? Math.min(...pal.map(w => w.conf == null ? 1 : w.conf)) : null, ilegivel: !tx }, k, 're', prov)); }
   if (r.crops[k]) URL.revokeObjectURL(r.crops[k].url); r.crops[k] = { blob: bl, url: URL.createObjectURL(bl) }; consolidar(r);
 }
-window.Leitura = { cfg, Uso, testar, lerFoto, reler, PROV, extrairRegistros, agruparLinhas, paraPadraoGoogle, paraPadraoAzure, aoUso: null, status: null,
+window.Leitura = { cfg, Uso, testar, lerFoto, reler, PROV, extrairRegistros, agruparLinhas, paraPadraoGoogle, paraPadraoAzure, aoUso: null, status: null, ultimoModelo: '', listarModelos,
   novoSinal() { GS.ctl = new AbortController(); return GS.ctl.signal; }, abortar() { if (GS.ctl) GS.ctl.abort(); GS.espera.length = 0; },
   limparCache() { GS.cache.clear(); }, gemini: { GC, GS, atrasoMs, infoErro, usoDia } };
 })();

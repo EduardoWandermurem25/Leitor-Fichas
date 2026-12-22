@@ -69,7 +69,9 @@
   <h3>Modo direto com Gemini (teste)</h3>
   <p class="mut">Deixe o servidor em branco e informe só a chave e o modelo. Use uma chave criada só para teste e apague-a depois.</p>
   <div class="grid2"><div><label class="cmp" for="cgk">Chave de API do Gemini</label><input type="password" id="cgk" autocomplete="off"></div>
-  <div><label class="cmp" for="cgm">Modelo (nome exato do AI Studio)</label><input type="text" id="cgm" autocomplete="off"></div></div>
+  <div><label class="cmp" for="cgm">Modelo principal (nome exato do AI Studio)</label><input type="text" id="cgm" list="cgml" autocomplete="off"><datalist id="cgml"></datalist></div></div>
+  <label class="cmp" for="cgr">Modelos reserva (Gemini), separados por vírgula — usados só se o principal continuar com alta demanda</label><input type="text" id="cgr" list="cgml" autocomplete="off">
+  <div class="bar"><button id="cmod">Listar modelos disponíveis para a minha chave</button><span class="mut" id="cmst"></span></div>
   <div class="opts"><label><input type="checkbox" id="ofict"> Confirmo que as fichas enviadas ao Gemini são <b>fictícias</b> (o plano gratuito do Google pode usar e revisar o conteúdo)</label></div>
   <h3>Estabilidade e limites de uso (Gemini)</h3>
   <p class="mut">Se o Gemini responder “alta demanda”, o sistema tenta de novo sozinho, com espera crescente. Aqui você limita o ritmo para não estourar a cota. Nada disso troca de serviço: só o Gemini é usado.</p>
@@ -79,6 +81,7 @@
   <div><label class="cmp" for="gdia">Limite diário local (0 = sem limite)</label><input type="number" id="gdia" min="0"></div></div>
   <div class="bar"><button class="p" id="ctest"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg> Testar conexão</button><span class="mut" id="cst"></span></div>
   <div id="cprov" class="opts"></div>
+  <div class="opts"><label><input type="checkbox" id="gauto" checked> Repetir sozinho as fotos que falharem por alta demanda (após 2, 5 e 10 minutos)</label></div>
   <div class="opts"><label><input type="checkbox" id="cauto"> Reler automaticamente os campos duvidosos (gasta mais chamadas)</label></div>
   <p class="mut" id="uso"></p></div>
  <div class="card"><h2><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg> Dados e privacidade</h2>
