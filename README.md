@@ -1,5 +1,15 @@
 # Leitor de fichas · Etapa 2: leitura, conferência e planilha
 
+## Estabilidade do Gemini (erro "alta demanda" / 503 / 429)
+O erro "This model is currently experiencing high demand" é uma resposta **503 do próprio Google**: o modelo está sobrecarregado naquele momento. Não é erro de chave nem do site. O site agora:
+- tenta de novo sozinho (padrão: 5 vezes) em 429, 500, 503, 504, falha de rede e timeout, com espera crescente de 1,5 s, 3 s, 6 s… (metade fixa + metade aleatória, máx. 30 s) e respeitando o tempo que o Google pedir;
+- não insiste em erros permanentes (chave, modelo, pedido inválido) nem na cota **diária** esgotada;
+- limita o ritmo: requisições por minuto, simultâneas e limite diário local (Configuração → Estabilidade e limites);
+- pausa todas as requisições enquanto o Gemini se recupera;
+- mostra o erro na foto, com **Tentar novamente** (só aquela foto) e **Cancelar leitura**;
+- mantém o que já foi lido, não relê imagem idêntica, substitui (não duplica) a leitura ao reler uma foto, não duplica um registro já adicionado e guarda a conferência em andamento (recuperável ao reabrir);
+- usa **somente o Gemini**: não há troca automática para outro serviço. Se o erro persistir, tente outro horário ou outro modelo Gemini na Configuração.
+
 ## Modo sem custo (não precisa de Google, Azure nem Cloudflare)
 Pule o "Passo a passo para ligar a leitura". Receba as fotos, use **Recortar** se quiser melhorar a imagem e clique em **Digitar ficha (sem custo)**: a foto aparece ampliada (com zoom) ao lado de uma tabela. A página formata o que você digita, valida CPF e data na hora e bloqueia duplicados. Depois é só confirmar e exportar o CSV. Nada sai do computador, e não há cadastro em nenhum serviço.
 
