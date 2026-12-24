@@ -70,6 +70,13 @@ td .bar{margin:0;flex-wrap:nowrap}td button{min-height:34px;padding:6px 10px;fon
 .ecv{display:flex;justify-content:center;background:#14171f;border-radius:10px;touch-action:none}#ec,#lc{max-width:100%;max-height:55vh;touch-action:none}
 .rci{max-width:100%;max-height:180px;display:block;margin:8px auto;border-radius:8px;border:1px solid var(--bd);background:#fff}.rcf{max-width:100%;border-radius:8px}
 .dg{display:grid;grid-template-columns:1fr 1fr;gap:18px}.dfoto{max-height:60vh;overflow:auto;border:1px solid var(--bd);border-radius:10px;background:#fff}.dfoto img{display:block;width:100%}
+/* envio de arquivos */
+.drop{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:26px 16px;margin:12px 0;border:2px dashed var(--bd);border-radius:14px;background:linear-gradient(180deg,var(--surface2),var(--surface));cursor:pointer;transition:border-color .15s,background .15s,transform .1s}
+.drop:hover,.drop:focus-visible{border-color:var(--ac);background:var(--ac-s)}.drop.over{border-color:var(--ac);background:var(--ac-s);transform:scale(1.01)}
+.drop b{font-size:1rem}.drop span{color:var(--mut)}.drop small{color:var(--mut);opacity:.85}.drop .i.big{width:34px;height:34px}
+/* Receita */
+.vr{padding:10px 12px;border-radius:10px;margin:12px 0 6px}.vr.ok{background:var(--ok-s)}.vr.w{background:var(--warn-s)}.vr.e{background:var(--err-s)}
+.ic.v-ok{background:var(--ok-s);color:var(--ok);border-color:transparent}.ic.v-data{background:var(--warn-s);color:var(--warn);border-color:transparent}.ic.v-cpf{background:var(--err-s);color:var(--err);border-color:transparent}
 /* avisos */
 .toasts{position:fixed;right:16px;top:16px;display:flex;flex-direction:column;gap:8px;z-index:80;max-width:min(420px,calc(100vw - 32px))}
 .toast{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--bd);box-shadow:var(--sh2);cursor:pointer;font-size:.92rem}

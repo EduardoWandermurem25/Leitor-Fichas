@@ -21,6 +21,7 @@ function campo(ws) {
   return { v: ws.map(w => w.texto).join(' ').trim(), conf: Math.min(...ws.map(w => w.conf == null ? 1 : w.conf)),
     caixa: [Math.min(...ws.map(w => w.caixa[0])), Math.min(...ws.map(w => w.caixa[1])), Math.max(...ws.map(w => w.caixa[2])), Math.max(...ws.map(w => w.caixa[3]))] };
 }
+const RE_MAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 const RE_CPF = /(\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2})/, RE_DATA = /(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{2,4})/;
 
 // layout (opcional): { nome:[x0,x1], cpf:[x0,x1], nascimento:[x0,x1] } em milésimos da largura. Recomendado para fichas em tabela.
@@ -30,14 +31,14 @@ function extrairRegistros(palavras, layout) {
     let r;
     if (layout) {
       const col = k => campo(l.palavras.filter(w => cx(w) >= layout[k][0] && cx(w) < layout[k][1]));
-      r = { nome: col('nome'), cpf: col('cpf'), nascimento: col('nascimento') };
+      r = { nome: col('nome'), cpf: col('cpf'), nascimento: col('nascimento'), email: layout.email ? col('email') : { v: '', conf: null, caixa: null } };
       if (!r.cpf.v && !r.nascimento.v) continue; // linha de cabeçalho ou sem dados
     } else {
-      const texto = l.palavras.map(w => w.texto).join(' '), mc = texto.match(RE_CPF), md = texto.match(RE_DATA);
+      const texto = l.palavras.map(w => w.texto).join(' '), mc = texto.match(RE_CPF), md = texto.match(RE_DATA), me = texto.match(RE_MAIL);
       if (!mc && !md) continue;
-      const resto = texto.replace(RE_CPF, ' ').replace(RE_DATA, ' ').replace(/[^\p{L}'’ -]/gu, ' ').replace(/\s+/g, ' ').trim();
+      const resto = texto.replace(RE_CPF, ' ').replace(RE_DATA, ' ').replace(RE_MAIL, ' ').replace(/[^\p{L}'’ -]/gu, ' ').replace(/\s+/g, ' ').trim();
       const sel = rx => campo(l.palavras.filter(w => rx.test(w.texto)));
-      r = { nome: { v: resto, conf: campo(l.palavras.filter(w => /\p{L}/u.test(w.texto))).conf, caixa: null }, cpf: { ...sel(/\d/), v: mc ? mc[1] : '' }, nascimento: { ...sel(/\d/), v: md ? md[0] : '' } };
+      r = { nome: { v: resto, conf: campo(l.palavras.filter(w => /\p{L}/u.test(w.texto))).conf, caixa: null }, cpf: { ...sel(/\d/), v: mc ? mc[1] : '' }, nascimento: { ...sel(/\d/), v: md ? md[0] : '' }, email: { ...sel(/@/), v: me ? me[0] : '' } };
     }
     r.y = l.y; saida.push(r);
   }
@@ -84,11 +85,12 @@ function jsonDe(t) { // aceita JSON puro ou dentro de ```
   if (i < 0 || j < i) throw new Error('resposta do Gemini sem JSON'); return JSON.parse(t.slice(i, j + 1));
 }
 const trocaCaixa = c => (Array.isArray(c) && c.length === 4 ? [c[1], c[0], c[3], c[2]] : null); // Gemini: [ymin,xmin,ymax,xmax] -> [x0,y0,x1,y1]
-function deGemini(o) { const cx = o.caixa || {}; return Object.assign({}, o, { modelo: (window.Leitura && window.Leitura.ultimoModelo) || '', caixa: { nome: trocaCaixa(cx.nome), cpf: trocaCaixa(cx.cpf), nascimento: trocaCaixa(cx.nascimento) } }); }
+function deGemini(o) { const cx = o.caixa || {}; return Object.assign({}, o, { modelo: (window.Leitura && window.Leitura.ultimoModelo) || '', caixa: { nome: trocaCaixa(cx.nome), cpf: trocaCaixa(cx.cpf), nascimento: trocaCaixa(cx.nascimento), email: trocaCaixa(cx.email) } }); }
+const EMAIL_REGRA = 'O campo "email" é o e-mail escrito logo depois da data de nascimento; depois dele vem a área de ASSINATURA: nunca leia a assinatura nem inclua rabiscos ou nomes assinados no e-mail. Se não houver e-mail escrito, devolva "email":"" (texto vazio). Se houver e-mail mas não der para ler, devolva null e inclua "email" em "ilegivel". Aceite e-mails de qualquer provedor (gmail, hotmail, outlook, yahoo, uol, bol, endereços corporativos, .com.br, .org, .gov.br, .edu.br etc.) e transcreva exatamente, sem corrigir domínios nem completar; um "@" manuscrito pode parecer "a" ou "0": se houver dúvida, liste as leituras possíveis em "alternativas_email".';
 const REGRAS_G = 'Transcreva exatamente o que está escrito; NÃO complete nem deduza informação ilegível (use null e liste em "ilegivel"); NÃO corrija o CPF para que ele fique válido; nomes brasileiros e estrangeiros são comuns: preserve acentos e não troque um sobrenome raro por um mais comum; "confianca" deve ser honesta; em "nascimento" use DD/MM/AAAA (padrão brasileiro) e em "nascimento_original" a data exatamente como escrita; marque "data_ambigua" se dia e mês puderem ser lidos de outra forma. Ignore cabeçalhos e assinaturas.';
-const PROMPT_FICHA = 'Você lê fichas manuscritas de presença em treinamento, no Brasil. Leia TODAS as linhas de trabalhadores, na ordem em que aparecem, e devolva SOMENTE um array JSON. Cada objeto: {"nome":string|null,"cpf":string|null,"nascimento":string|null,"nascimento_original":string|null,"confianca":{"nome":0-1,"cpf":0-1,"nascimento":0-1},"ilegivel":["nome"|"cpf"|"nascimento"],"alternativas_nome":[até 3],"alternativas_cpf":[até 3],"digitos_duvidosos":[posições de 1 a 11 do CPF],"data_ambigua":boolean,"linha_y":número de 0 a 1000,"caixa":{"nome":[ymin,xmin,ymax,xmax],"cpf":[ymin,xmin,ymax,xmax],"nascimento":[ymin,xmin,ymax,xmax]}}. "caixa" é o retângulo de cada campo, em milésimos da altura e da largura da imagem (0 a 1000), na ordem [ymin, xmin, ymax, xmax]. Regras: ' + REGRAS_G;
-const ROTULO_G = { nome: 'NOME completo', cpf: 'CPF (11 dígitos)', nascimento: 'DATA DE NASCIMENTO' };
-const promptCampo = k => 'A imagem é o recorte de um único campo de ' + ROTULO_G[k] + ' de uma ficha manuscrita. Transcreva exatamente o que está escrito, sem deduzir, completar ou corrigir. Devolva SOMENTE um objeto JSON {"valor":string|null,"confianca":0-1,"ilegivel":boolean,"ambiguos":[{"pos":posição do caractere a partir de 1,"opcoes":[caracteres plausíveis]}]}. ' + (k === 'cpf' ? 'Informe só os dígitos escritos; não ajuste para o CPF ficar válido. ' : k === 'nascimento' ? 'Use DD/MM/AAAA (padrão brasileiro). ' : 'Preserve acentos e sobrenomes incomuns. ') + 'Se o recorte não mostrar o campo, use valor null e ilegivel true.';
+const PROMPT_FICHA = 'Você lê fichas manuscritas de presença em treinamento, no Brasil. Leia TODAS as linhas de trabalhadores, na ordem em que aparecem, e devolva SOMENTE um array JSON. Cada objeto: {"nome":string|null,"cpf":string|null,"nascimento":string|null,"email":string|null,"nascimento_original":string|null,"confianca":{"nome":0-1,"cpf":0-1,"nascimento":0-1,"email":0-1},"ilegivel":["nome"|"cpf"|"nascimento"|"email"],"alternativas_nome":[até 3],"alternativas_cpf":[até 3],"alternativas_email":[até 3],"digitos_duvidosos":[posições de 1 a 11 do CPF],"data_ambigua":boolean,"linha_y":número de 0 a 1000,"caixa":{"nome":[ymin,xmin,ymax,xmax],"cpf":[ymin,xmin,ymax,xmax],"nascimento":[ymin,xmin,ymax,xmax],"email":[ymin,xmin,ymax,xmax]}}. "caixa" é o retângulo de cada campo, em milésimos da altura e da largura da imagem (0 a 1000), na ordem [ymin, xmin, ymax, xmax]. Regras: ' + REGRAS_G + ' ' + EMAIL_REGRA;
+const ROTULO_G = { nome: 'NOME completo', cpf: 'CPF (11 dígitos)', nascimento: 'DATA DE NASCIMENTO', email: 'E-MAIL (escrito depois da data de nascimento, antes da assinatura)' };
+const promptCampo = k => 'A imagem é o recorte de um único campo de ' + ROTULO_G[k] + ' de uma ficha manuscrita. Transcreva exatamente o que está escrito, sem deduzir, completar ou corrigir. Devolva SOMENTE um objeto JSON {"valor":string|null,"confianca":0-1,"ilegivel":boolean,"ambiguos":[{"pos":posição do caractere a partir de 1,"opcoes":[caracteres plausíveis]}]}. ' + (k === 'cpf' ? 'Informe só os dígitos escritos; não ajuste para o CPF ficar válido. ' : k === 'nascimento' ? 'Use DD/MM/AAAA (padrão brasileiro). ' : k === 'email' ? 'Transcreva só o e-mail e ignore qualquer assinatura. Se não houver e-mail escrito, use valor "" e ilegivel false. ' : 'Preserve acentos e sobrenomes incomuns. ') + 'Se o recorte não mostrar o campo, use valor null e ilegivel true.';
 const GURL = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m);
 const REDE_G = 'Gemini: não foi possível conectar (internet, bloqueio do navegador ou da rede).';
 /* ---- Gemini: tentativas automáticas, espera progressiva com jitter, fila com limite de uso e cache ---- */
@@ -247,11 +249,11 @@ async function testar() {
   if (!cfg.url && !cfg.token && !cfg.gkey) throw new Error('Informe o servidor e a chave de acesso (Cloudflare) OU a chave e o modelo do Gemini (modo direto).');
   cfg.disponiveis = ps; return ps;
 }
-const deRegistro = g => ({ nome: g.nome.v, cpf: g.cpf.v, nascimento: g.nascimento.v, nascimento_original: g.nascimento.v,
-  confianca: { nome: g.nome.conf, cpf: g.cpf.conf, nascimento: g.nascimento.conf }, ilegivel: CAMPOS.filter(k => !g[k].v),
-  linha_y: g.y, caixa: { nome: g.nome.caixa, cpf: g.cpf.caixa, nascimento: g.nascimento.caixa } });
+const deRegistro = g => { const em = g.email || { v: '', conf: null, caixa: null }; return { nome: g.nome.v, cpf: g.cpf.v, nascimento: g.nascimento.v, nascimento_original: g.nascimento.v, email: em.v,
+  confianca: { nome: g.nome.conf, cpf: g.cpf.conf, nascimento: g.nascimento.conf, email: em.conf }, ilegivel: CAMPOS.filter(k => k !== 'email' && !g[k].v),
+  linha_y: g.y, caixa: { nome: g.nome.caixa, cpf: g.cpf.caixa, nascimento: g.nascimento.caixa, email: em.caixa } }; };
 function novaLinha(fontes, f) {
-  const r = { foto: f.id, ficha: f.ficha, nit: f.nit, src: { nome: [], cpf: [], nascimento: [] }, box: null, res: {}, log: [], avisos: [], crops: {}, st: {} };
+  const r = { foto: f.id, ficha: f.ficha, nit: f.nit, src: { nome: [], cpf: [], nascimento: [], email: [] }, box: null, res: {}, log: [], avisos: [], crops: {}, st: {} };
   fontes.forEach(([s, o]) => { if (o) { CAMPOS.forEach(k => r.src[k].push(leit(s, o, k))); if (!r.box && o.caixa) r.box = o.caixa; } });
   return r;
 }

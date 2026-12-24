@@ -23,6 +23,42 @@
     });
     passo('p3', fotos.length ? 'ok' : '', fotos.length ? fotos.length + ' foto(s) recebida(s)' : 'Nenhuma foto recebida ainda');
   }
+  function criarFoto(blob, id) {
+    const f = { id: id || 'arq' + hex(6), ficha: 'F' + Date.now().toString(36).toUpperCase().slice(-5) + fotos.length, blob, url: URL.createObjectURL(blob), tam: blob.size };
+    fotos.push(f); if (App.aoReceber) setTimeout(() => App.aoReceber(f), 0); return f;
+  }
+  const aviso = (t, tipo) => { if (App.msg) App.msg(t, tipo); };
+  async function prepararArquivo(file) { // reduz para no máximo 2600 px (JPEG); JPEG que já está pequeno segue como está
+    const bm = await createImageBitmap(file), k = Math.min(1, 2600 / Math.max(bm.width, bm.height));
+    if (k === 1 && file.type === 'image/jpeg') { if (bm.close) bm.close(); return file; }
+    const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); if (bm.close) bm.close();
+    return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('falha ao converter'))), 'image/jpeg', 0.9));
+  }
+  async function adicionarArquivos(lista) {
+    const arqs = [...lista]; if (!arqs.length) return; let ok = 0;
+    for (const f of arqs) {
+      if (fotos.length >= MAX_FOTOS) { aviso('Limite de ' + MAX_FOTOS + ' fotos atingido. Remova algumas para continuar.', 'erro'); break; }
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) { aviso('“' + f.name + '”: formato não aceito. Use JPG, PNG ou WEBP (PDF e HEIC não são lidos).', 'erro'); continue; }
+      if (f.size > 25 * 1024 * 1024) { aviso('“' + f.name + '” tem mais de 25 MB.', 'erro'); continue; }
+      try { criarFoto(await prepararArquivo(f)); ok++; } catch (e) { aviso('Não foi possível abrir “' + f.name + '”. A imagem pode estar corrompida.', 'erro'); }
+    }
+    if (ok) { desenhar(); aviso(ok + (ok === 1 ? ' foto adicionada' : ' fotos adicionadas') + ' deste computador.', 'ok'); }
+  }
+  App.adicionar = adicionarArquivos;
+  const dz = $('drop'), arq = $('arq');
+  dz.addEventListener('click', () => arq.click());
+  dz.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); arq.click(); } });
+  ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+  dz.addEventListener('drop', e => adicionarArquivos(e.dataTransfer ? e.dataTransfer.files : []));
+  arq.addEventListener('change', () => { adicionarArquivos(arq.files); arq.value = ''; });
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('drop', e => { if (!(e.target && e.target.closest && e.target.closest('#drop'))) e.preventDefault(); });
+  document.addEventListener('paste', e => { // Ctrl+V com uma imagem copiada
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;
+    const itens = [...((e.clipboardData && e.clipboardData.items) || [])].filter(i => i.kind === 'file' && /^image\//.test(i.type)); if (!itens.length) return;
+    adicionarArquivos(itens.map(i => i.getAsFile()).filter(Boolean));
+  });
   function receber(c, d) {
     atividade = Date.now();
     if (typeof d === 'string') {
@@ -40,7 +76,7 @@
       } else if (m.t === 'fim') {
         if (!rx || rx.ignorar || rx.id !== m.id) return;
         if (rx.recebido !== rx.tam) { env(c, { t: 'erro', id: rx.id, motivo: 'transferência incompleta' }); rx = null; desenhar(); return; }
-        { const blob = new Blob(rx.partes, { type: rx.tipo }), f = { id: rx.id, ficha: 'F' + Date.now().toString(36).toUpperCase().slice(-5) + fotos.length, blob, url: URL.createObjectURL(blob), tam: rx.tam }; fotos.push(f); vistos.add(rx.id); if (App.aoReceber) setTimeout(() => App.aoReceber(f), 0); }
+        criarFoto(new Blob(rx.partes, { type: rx.tipo }), rx.id); vistos.add(rx.id);
         env(c, { t: 'ok', id: rx.id, ms: Date.now() - rx.t0 }); rx = null; desenhar();
       }
       return;

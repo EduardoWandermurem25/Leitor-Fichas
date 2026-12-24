@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const N = Nucleo, { CAMPOS, ROT, FONTES, FK, validoK, mask, consolidar, cpfOk, dataOk, dig, norm, regiao } = N;
+const N = Nucleo, { CAMPOS, ROT, FONTES, FK, validoK, mask, consolidar, cpfOk, dataOk, dig, norm, regiao, emailOk, OPCIONAIS, cpfHip, sim, titulo } = N;
 const App = window.AppFotos, hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 let pend = [], saved = carregar(), busy = false;
 /* conferência em andamento: guardada no navegador para não se perder se a página fechar ou a leitura falhar */
@@ -11,6 +11,7 @@ function salvarRascunho() { clearTimeout(rascT); rascT = setTimeout(() => { try 
 function carregar() { try { return JSON.parse(localStorage.getItem('reg.v1') || '[]'); } catch (e) { return []; } }
 function gravar() { try { localStorage.setItem('reg.v1', JSON.stringify(saved)); } catch (e) { msg('Não foi possível gravar no navegador. Exporte o CSV agora.'); } }
 N.setHistorico(() => saved);
+App.msg = (t, tipo) => msg(t, tipo);
 function icone(n) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.appendChild(u); return s; }
 function rotulo(b, t) { const n = [...b.childNodes].find(x => x.nodeType === 3); if (n) n.textContent = ' ' + t; else b.append(' ' + t); }
 function msg(t, tipo) { // aviso visível (toast) + região ARIA para leitores de tela
@@ -58,14 +59,14 @@ let diF = null;
 const NL = 6;
 function diLinha() {
   const tr = document.createElement('tr');
-  CAMPOS.forEach(k => { const td = document.createElement('td'), i = document.createElement('input'); i.type = 'text'; i.dataset.k = k; i.autocomplete = 'off'; if (k === 'cpf') i.inputMode = 'numeric';
+  CAMPOS.forEach(k => { const td = document.createElement('td'), i = document.createElement('input'); i.type = 'text'; i.dataset.k = k; i.autocomplete = 'off'; if (k === 'cpf') i.inputMode = 'numeric'; if (k === 'email') { i.inputMode = 'email'; i.autocapitalize = 'off'; i.placeholder = 'opcional'; }
     i.addEventListener('change', () => { i.value = FK[k](i.value); diValida(tr); }); td.appendChild(i); tr.appendChild(td); });
   const m = document.createElement('td'); m.className = 'sg'; tr.appendChild(m); return tr;
 }
 function diValida(tr) {
   const v = {}; tr.querySelectorAll('input').forEach(i => { v[i.dataset.k] = i.value.trim(); });
-  const vazio = !v.nome && !v.cpf && !v.nascimento; let erro = '';
-  tr.querySelectorAll('input').forEach(i => { const k = i.dataset.k, mau = !vazio && (!v[k] || !validoK(k, v[k])); i.parentNode.className = vazio ? '' : (mau ? 'e' : 'g'); if (mau && !erro) erro = k === 'cpf' ? (v.cpf ? 'CPF inválido' : 'falta o CPF') : k === 'nascimento' ? (v.nascimento ? 'data inválida' : 'falta a data') : (v.nome ? 'nome incompleto' : 'falta o nome'); });
+  const vazio = !v.nome && !v.cpf && !v.nascimento && !v.email; let erro = '';
+  tr.querySelectorAll('input').forEach(i => { const k = i.dataset.k, mau = !vazio && (k === 'email' ? !!v.email && !validoK(k, v.email) : (!v[k] || !validoK(k, v[k]))); i.parentNode.className = vazio ? '' : (mau ? 'e' : 'g'); if (mau && !erro) erro = k === 'cpf' ? (v.cpf ? 'CPF inválido' : 'falta o CPF') : k === 'nascimento' ? (v.nascimento ? 'data inválida' : 'falta a data') : k === 'email' ? 'e-mail inválido' : (v.nome ? 'nome incompleto' : 'falta o nome'); });
   tr.lastChild.textContent = erro; return { v, vazio, erro };
 }
 function digitar(f) {
@@ -79,7 +80,7 @@ $('difeito').onclick = () => {
   if (!linhas.length) { $('dim').textContent = 'Digite ao menos uma linha.'; return; }
   const ruins = linhas.filter(x => x.r.erro); if (ruins.length) { $('dim').textContent = ruins.length + ' linha(s) com problema (em vermelho). Corrija ou apague o conteúdo da linha.'; return; }
   const base = pend.filter(r => r.foto === diF.id).length;
-  const rows = linhas.map((x, i) => { const r = { foto: diF.id, ficha: diF.ficha, nit: diF.nit, src: { nome: [], cpf: [], nascimento: [] }, box: null, res: { nome: 'digitado', cpf: 'digitado', nascimento: 'digitado' }, log: [{ campo: 'linha', tipo: 'digitada', de: '', para: '', em: Date.now() }], avisos: [], crops: {}, st: {}, n: base + i + 1 };
+  const rows = linhas.map((x, i) => { const r = { foto: diF.id, ficha: diF.ficha, nit: diF.nit, src: { nome: [], cpf: [], nascimento: [], email: [] }, box: null, res: { nome: 'digitado', cpf: 'digitado', nascimento: 'digitado', email: 'digitado' }, log: [{ campo: 'linha', tipo: 'digitada', de: '', para: '', em: Date.now() }], avisos: [], crops: {}, st: {}, n: base + i + 1 };
     CAMPOS.forEach(k => { r[k] = FK[k](x.r.v[k]); }); consolidar(r); return r; });
   pend = pend.concat(rows); diF.lido = true; diF.esp = (diF.esp || 0) + rows.length; $('di').hidden = true; App.redesenhar(); desenharPend();
   msg(rows.length + ' linha(s) digitada(s). Revise e toque em “Confirmar todos sem dúvidas” ou confirme uma a uma.', 'ok'); ver();
@@ -134,12 +135,12 @@ async function relerDuvidosos(rows, prov) {
 /* ---------- conferência ---------- */
 const pendBloq = r => CAMPOS.some(k => r.st[k].nivel !== 'g'), temVermelho = r => CAMPOS.some(k => r.st[k].nivel === 'r');
 function aplicar(r, k, v, tipo) {
-  v = FK[k](v || ''); if (tipo !== 'ilegivel' && !v) { msg('Valor vazio. Use “Marcar ilegível” se não for possível ler.'); return false; }
-  r.log.push({ campo: k, tipo, de: mask(k, r[k]), para: mask(k, v), em: Date.now() }); r[k] = v; r.res[k] = tipo; r.conf = false; consolidar(r); desenharPend(); return true;
+  v = FK[k](v || ''); if (tipo !== 'ilegivel' && !v && k !== 'email') { msg('Valor vazio. Use “Marcar ilegível” se não for possível ler.'); return false; }
+  r.log.push({ campo: k, tipo, de: mask(k, r[k]), para: mask(k, v), em: Date.now() }); r[k] = v; r.res[k] = tipo; r.conf = false; if (tipo !== 'receita') r.verif = ''; consolidar(r); desenharPend(); return true;
 }
 function confirmarLinha(r) { CAMPOS.forEach(k => { if (r.st[k].nivel === 'y') { r.log.push({ campo: k, tipo: 'aceito', de: '', para: '', em: Date.now() }); r.res[k] = 'aceito'; } }); consolidar(r); r.conf = true; r.log.push({ campo: 'linha', tipo: 'confirmada', de: '', para: '', em: Date.now() }); desenharPend(); }
 function cellP(r, k) {
-  const td = document.createElement('td'); td.dataset.l = ROT[k]; const i = document.createElement('input'); i.type = 'text'; i.value = r[k] || ''; if (k === 'cpf') i.inputMode = 'numeric';
+  const td = document.createElement('td'); td.dataset.l = ROT[k]; const i = document.createElement('input'); i.type = 'text'; i.value = r[k] || ''; if (k === 'cpf') i.inputMode = 'numeric'; if (k === 'email') { i.inputMode = 'email'; i.autocapitalize = 'off'; i.placeholder = 'opcional'; }
   const s = r.st[k]; td.className = { g: 'g', y: 'w', r: 'e' }[s.nivel]; i.title = (k === 'cpf' && r.cpf ? regiao(r.cpf) + ' · ' : '') + 'Pontuação ' + s.score + '/100. ' + s.motivos.slice(0, 3).join(' ');
   i.addEventListener('change', () => { if (!aplicar(r, k, i.value.trim(), 'manual')) i.value = r[k] || ''; });
   const sm = document.createElement('small'); sm.textContent = s.score + ' · ' + { g: 'verde', y: 'amarelo', r: 'vermelho' }[s.nivel] + (s.humano ? ' · conferido' : ''); td.append(i, sm); return td;
@@ -155,9 +156,9 @@ function desenharPend() {
       if (pendBloq(r)) td.appendChild(btn('Resolver', temVermelho(r) ? 'p' : '', () => abrirRC(r, CAMPOS.find(k => r.st[k].nivel === 'r') || CAMPOS.find(k => r.st[k].nivel !== 'g'))));
       if (!temVermelho(r)) td.appendChild(btn('Confirmar', 'p', () => confirmarLinha(r), 'Conferi com a ficha: aceito os campos como estão'));
     }
-    td.appendChild(icBtn('trash', 'Remover linha', () => { const ff = App.fotos.find(x => x.id === r.foto); if (ff) ff.rem = (ff.rem || 0) + 1; freeRow(r); pend.splice(idx, 1); desenharPend(); }));
+    td.appendChild(btnRF(r)); td.appendChild(icBtn('trash', 'Remover linha', () => { const ff = App.fotos.find(x => x.id === r.foto); if (ff) ff.rem = (ff.rem || 0) + 1; freeRow(r); pend.splice(idx, 1); desenharPend(); }));
     tr.appendChild(td); tb.appendChild(tr);
-    if (r.avisos.length) { const t2 = document.createElement('tr'), c = document.createElement('td'); c.colSpan = 4; c.className = 'sg'; c.textContent = '⚠ ' + r.avisos.join(' '); t2.appendChild(c); tb.appendChild(t2); }
+    if (r.avisos.length) { const t2 = document.createElement('tr'), c = document.createElement('td'); c.colSpan = 5; c.className = 'sg'; c.textContent = '⚠ ' + r.avisos.join(' '); t2.appendChild(c); tb.appendChild(t2); }
   });
   const pr = pend.filter(r => r.conf && !pendBloq(r)).length, aw = pend.filter(r => !pendBloq(r) && !r.conf).length, bl = pend.length - pr - aw;
   $('rsum').textContent = pend.length ? pr + ' confirmada(s) · ' + aw + ' sem dúvidas aguardando confirmação · ' + bl + ' para resolver' : '';
@@ -167,7 +168,7 @@ function desenharPend() {
   document.querySelectorAll('.nbadge').forEach(e => { e.hidden = !pend.length; e.textContent = pend.length; });
 }
 $('cfall').onclick = () => { let n = 0; pend.forEach(r => { if (!pendBloq(r) && !r.conf) { r.conf = true; r.log.push({ campo: 'linha', tipo: 'confirmada', de: '', para: '', em: Date.now() }); n++; } }); desenharPend(); msg(n + ' registro(s) confirmado(s). Confirme apenas o que você conferiu com a ficha.'); };
-$('rrec').onclick = () => { if (!rasc) return; pend = rasc.linhas.map(r => Object.assign(r, { crops: {} })); const n = pend.length; rasc = null; desenharPend(); msg(n + ' linha(s) recuperada(s). Confira antes de adicionar à lista.', 'ok'); };
+$('rrec').onclick = () => { if (!rasc) return; pend = rasc.linhas.map(r => { r.crops = {}; r.src = Object.assign({ email: [] }, r.src); r.res = r.res || {}; consolidar(r); return r; }); const n = pend.length; rasc = null; desenharPend(); msg(n + ' linha(s) recuperada(s). Confira antes de adicionar à lista.', 'ok'); };
 $('rdesc').onclick = () => confirmar('Descartar rascunho', 'A conferência salva neste navegador será apagada.', 'Descartar', () => { rasc = null; try { localStorage.removeItem('rascunho.v1'); } catch (e) { } desenharPend(); msg('Rascunho descartado.', 'info'); });
 $('clr').onclick = () => { if (!pend.length) return; confirmar('Descartar conferência', 'As ' + pend.length + ' linha(s) em conferência serão descartadas. As fotos continuam na tela.', 'Descartar', () => { pend.forEach(freeRow); pend = []; Leitura.limparCache(); App.fotos.forEach(f => { f.lido = false; }); App.redesenhar(); desenharPend(); msg('Conferência descartada.', 'info'); }); };
 
@@ -232,13 +233,13 @@ function desenharListas() {
     b.onclick = () => { sel = l.id; gravarListas(); desenharListas(); desenharSalvos(); }; c.appendChild(b); });
 }
 /* adicionar pessoa manualmente */
-function abrirPP() { $('ppl').textContent = 'Lista: ' + listaAtual().nome; ['ppn', 'ppc', 'ppd'].forEach(i => { $(i).value = ''; }); $('ppe').textContent = ''; $('pp').hidden = false; $('ppn').focus(); }
-[['ppn', 'nome'], ['ppc', 'cpf'], ['ppd', 'nascimento']].forEach(([id, k]) => $(id).addEventListener('change', () => { $(id).value = FK[k]($(id).value); }));
+function abrirPP() { $('ppl').textContent = 'Lista: ' + listaAtual().nome; ['ppn', 'ppc', 'ppd', 'ppm'].forEach(i => { $(i).value = ''; }); $('ppe').textContent = ''; $('pp').hidden = false; $('ppn').focus(); }
+[['ppn', 'nome'], ['ppc', 'cpf'], ['ppd', 'nascimento'], ['ppm', 'email']].forEach(([id, k]) => $(id).addEventListener('change', () => { $(id).value = FK[k]($(id).value); }));
 $('ppok').onclick = () => {
-  const v = { nome: FK.nome($('ppn').value), cpf: FK.cpf($('ppc').value), nascimento: FK.nascimento($('ppd').value) }, mau = CAMPOS.find(k => !v[k] || !validoK(k, v[k]));
-  if (mau) { $('ppe').textContent = { nome: 'Digite o nome completo (nome e sobrenome).', cpf: 'CPF inválido ou incompleto.', nascimento: 'Data inválida. Use DD/MM/AAAA.' }[mau]; return; }
+  const v = { nome: FK.nome($('ppn').value), cpf: FK.cpf($('ppc').value), nascimento: FK.nascimento($('ppd').value), email: FK.email($('ppm').value) }, mau = CAMPOS.find(k => k === 'email' ? (!!v.email && !validoK(k, v.email)) : (!v[k] || !validoK(k, v[k])));
+  if (mau) { $('ppe').textContent = { nome: 'Digite o nome completo (nome e sobrenome).', cpf: 'CPF inválido ou incompleto.', nascimento: 'Data inválida. Use DD/MM/AAAA.', email: 'E-mail inválido. Use o formato nome@provedor.com ou deixe em branco.' }[mau]; return; }
   if (saved.some(r => r.lista === sel && dig(r.cpf) === dig(v.cpf))) { $('ppe').textContent = 'Este CPF já está nesta lista.'; return; }
-  saved.push({ id: hex(8), lista: sel, nome: v.nome, cpf: v.cpf, nascimento: v.nascimento, em: Date.now(), ficha: 'manual', linha: null });
+  saved.push({ id: hex(8), lista: sel, nome: v.nome, cpf: v.cpf, nascimento: v.nascimento, email: v.email, em: Date.now(), ficha: 'manual', linha: null });
   gravar(); $('pp').hidden = true; desenharListas(); desenharSalvos(); preencherDest(); msg(v.nome + ' foi adicionada(o) à lista “' + listaAtual().nome + '”.', 'ok');
 };
 $('ppcan').onclick = () => { $('pp').hidden = true; }; $('ladd').onclick = abrirPP;
@@ -249,7 +250,7 @@ function verificar() {
   pend.forEach(r => { const d = dig(r.cpf); if (d) (idx[d] = idx[d] || []).push(r); }); saved.filter(r => r.lista === dest).forEach(r => { sv[dig(r.cpf)] = r; });
   pend.forEach(r => {
     const mot = []; if (!r.conf) mot.push('aguardando sua confirmação visual');
-    CAMPOS.forEach(k => { if (!r[k]) mot.push(ROT[k] + ' vazio'); else if (!validoK(k, r[k])) mot.push(ROT[k] + ' inválido'); if (r.st[k].nivel !== 'g') mot.push(ROT[k] + ' precisa de conferência'); });
+    CAMPOS.forEach(k => { if (!r[k]) { if (!OPCIONAIS[k]) mot.push(ROT[k] + ' vazio'); } else if (!validoK(k, r[k])) mot.push(ROT[k] + ' inválido'); if (r.st[k].nivel !== 'g') mot.push(ROT[k] + ' precisa de conferência'); });
     const d = dig(r.cpf);
     if (d && idx[d].length > 1) mot.push('CPF repetido nesta conferência');
     if (d && idx[d].some(x => x !== r && norm(x.nome) !== norm(r.nome))) mot.push('mesmo CPF com nomes diferentes nesta conferência');
@@ -267,38 +268,71 @@ $('send').onclick = () => {
   const V = verificar(); mostrarRel(V); if (!V.prontas.length) { msg('Nenhum registro está pronto. Veja o relatório de verificação.', 'erro'); return; }
   const dest = $('dest').value && $('dest').value !== '__nova' ? $('dest').value : sel, L = listas.find(l => l.id === dest) || listaAtual();
   let jaTinha = 0; const enviadas = [];
-  V.prontas.forEach(r => { if (saved.some(x => x.lista === L.id && x.ficha === r.ficha && x.linha === r.n)) { jaTinha++; enviadas.push(r); return; } enviadas.push(r); saved.push({ id: hex(8), lista: L.id, nome: r.nome, cpf: r.cpf, nascimento: r.nascimento, em: Date.now(), ficha: r.ficha, linha: r.n, orig: r.orig, nv0: r.nv0, res: r.res, log: r.log.slice(-20) }); freeRow(r); });
+  V.prontas.forEach(r => { if (saved.some(x => x.lista === L.id && x.ficha === r.ficha && x.linha === r.n)) { jaTinha++; enviadas.push(r); return; } enviadas.push(r); saved.push({ id: hex(8), lista: L.id, nome: r.nome, cpf: r.cpf, nascimento: r.nascimento, email: r.email || '', verif: r.verif || '', em: Date.now(), ficha: r.ficha, linha: r.n, orig: r.orig, nv0: r.nv0, res: r.res, log: r.log.slice(-20) }); freeRow(r); });
   pend = pend.filter(r => !V.prontas.includes(r)); sel = L.id; gravar(); gravarListas(); desenharPend(); desenharListas(); desenharSalvos(); preencherDest(); mostrarRel(verificar());
   msg(plural(V.prontas.length - jaTinha) + ' adicionada(s) à lista “' + L.nome + '”.' + (jaTinha ? ' ' + jaTinha + ' já estava(m) na lista e não foi(ram) duplicada(s).' : '') + (pend.length ? ' Ainda em conferência: ' + pend.length + '.' : ''), 'ok');
 };
-const FILT = r => { const v = $('flt').value; return v === 'alerta' ? (!cpfOk(r.cpf) || !dataOk(r.nascimento)) : v === 'corr' ? !!(r.orig && CAMPOS.some(k => r[k] !== r.orig[k])) : true; };
+const FILT = r => { const v = $('flt').value; return v === 'rec' ? r.verif === 'ok' : v === 'nrec' ? r.verif !== 'ok' : v === 'alerta' ? (!cpfOk(r.cpf) || !dataOk(r.nascimento) || (!!r.email && !emailOk(r.email))) : v === 'corr' ? !!(r.orig && CAMPOS.some(k => r[k] !== r.orig[k])) : true; };
 function desenharSalvos() {
   const L = listaAtual(), todos = saved.filter(r => r.lista === L.id), tb = $('rows'); tb.textContent = ''; $('ltit').textContent = L.nome; $('cnt').textContent = todos.length;
   $('lvazio').hidden = todos.length > 0; $('rows').parentNode.hidden = !todos.length; $('csv').disabled = $('copy').disabled = !todos.length;
   const cont = {}; todos.forEach(r => { const d = dig(r.cpf); cont[d] = (cont[d] || 0) + 1; });
-  const vis = todos.filter(FILT); if (todos.length && !vis.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 4; td.className = 'empty'; td.textContent = 'Nenhuma pessoa corresponde a este filtro.'; }
+  const vis = todos.filter(FILT); if (todos.length && !vis.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 5; td.className = 'empty'; td.textContent = 'Nenhuma pessoa corresponde a este filtro.'; }
   vis.forEach(r => {
     const tr = tb.insertRow(); tr.title = r.ficha ? (r.ficha === 'manual' ? 'Adicionada manualmente' : 'Ficha ' + r.ficha + ' · linha ' + r.linha) : '';
     CAMPOS.forEach(k => { const td = tr.insertCell(); td.dataset.l = ROT[k]; const i = document.createElement('input'); i.type = 'text'; i.value = r[k] || '';
-      const cls = () => { td.className = (k === 'cpf' && !cpfOk(r.cpf)) || (k === 'nascimento' && !dataOk(r.nascimento)) ? 'e' : (k === 'cpf' && cont[dig(r.cpf)] > 1) ? 'w' : ''; }; cls();
-      i.addEventListener('change', () => { const v = FK[k](i.value.trim()); if (!v) { i.value = r[k]; msg('Este campo não pode ficar vazio.', 'erro'); return; } r[k] = v; i.value = v; r.pos = Object.assign({}, r.pos, { [k]: true }); cls(); gravar(); msg('Alteração salva.', 'ok'); }); td.appendChild(i); });
-    tr.insertCell().appendChild(icBtn('trash', 'Remover da lista', () => confirmar('Remover pessoa', 'Remover ' + r.nome + ' da lista “' + L.nome + '”?', 'Remover', () => { saved = saved.filter(x => x !== r); gravar(); desenharListas(); desenharSalvos(); preencherDest(); msg('Pessoa removida da lista.', 'ok'); })));
+      const cls = () => { td.className = (k === 'cpf' && !cpfOk(r.cpf)) || (k === 'nascimento' && !dataOk(r.nascimento)) || (k === 'email' && r.email && !emailOk(r.email)) ? 'e' : (k === 'cpf' && cont[dig(r.cpf)] > 1) ? 'w' : ''; }; cls();
+      i.addEventListener('change', () => { const v = FK[k](i.value.trim()); if (!v && k !== 'email') { i.value = r[k]; msg('Este campo não pode ficar vazio.', 'erro'); return; } r[k] = v; r.verif = ''; i.value = v; r.pos = Object.assign({}, r.pos, { [k]: true }); cls(); gravar(); msg('Alteração salva.', 'ok'); }); td.appendChild(i); });
+    { const ta = tr.insertCell(), bx = document.createElement('div'); bx.className = 'bar'; ta.appendChild(bx); bx.append(btnRF(r), icBtn('trash', 'Remover da lista', () => confirmar('Remover pessoa', 'Remover ' + r.nome + ' da lista “' + L.nome + '”?', 'Remover', () => { saved = saved.filter(x => x !== r); gravar(); desenharListas(); desenharSalvos(); preencherDest(); msg('Pessoa removida da lista.', 'ok'); }))); }
   });
   desenharListas();
 }
 $('flt').onchange = desenharSalvos;
 const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', nomeLista = id => (listas.find(l => l.id === id) || {}).nome || '';
 function toCsv(todas) { const rs = todas ? saved : saved.filter(r => r.lista === sel);
-  return '\ufeff' + ['Lista;Nome;CPF;Data de nascimento;Ficha;Linha;Situação da leitura'].concat(rs.map(r => [q(nomeLista(r.lista)), q(r.nome), q(r.cpf), q(r.nascimento), q(r.ficha || ''), q(r.linha || ''), q(r.ficha === 'manual' ? 'Digitado manualmente' : r.orig && CAMPOS.some(k => r[k] !== r.orig[k]) ? 'Corrigido por pessoa' : 'Leitura automática')].join(';'))).join('\r\n'); }
+  return '\ufeff' + ['Lista;Nome;CPF;Data de nascimento;E-mail;Conferido na Receita;Ficha;Linha;Situação da leitura'].concat(rs.map(r => [q(nomeLista(r.lista)), q(r.nome), q(r.cpf), q(r.nascimento), q(r.email || ''), q(r.verif === 'ok' ? 'Sim' : 'Não'), q(r.ficha || ''), q(r.linha || ''), q(r.ficha === 'manual' ? 'Digitado manualmente' : r.orig && CAMPOS.some(k => r[k] !== r.orig[k]) ? 'Corrigido por pessoa' : 'Leitura automática')].join(';'))).join('\r\n'); }
 function baixar(texto, arquivo) { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' })); a.href = u; a.download = arquivo; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); msg('Arquivo ' + arquivo + ' gerado.', 'ok'); }
 const slug = n => norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'lista';
 $('csv').onclick = () => baixar(toCsv(false), 'lista-' + slug(listaAtual().nome) + '.csv');
 $('csvtodas').onclick = () => { if (!saved.length) { msg('Nenhuma pessoa nas listas ainda.', 'erro'); return; } baixar(toCsv(true), 'todas-as-listas.csv'); };
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText(saved.filter(r => r.lista === sel).map(r => [r.nome, r.cpf, r.nascimento].join('\t')).join('\n')); msg('Copiado. Cole direto no Excel.', 'ok'); } catch (e) { msg('Não foi possível copiar.', 'erro'); } };
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(saved.filter(r => r.lista === sel).map(r => [r.nome, r.cpf, r.nascimento, r.email || ''].join('\t')).join('\n')); msg('Copiado. Cole direto no Excel.', 'ok'); } catch (e) { msg('Não foi possível copiar.', 'erro'); } };
 $('apag').onclick = () => confirmar('Apagar todas as listas', 'Todas as listas e pessoas deste navegador serão apagadas. Exporte o CSV antes se precisar.', 'Apagar tudo', () => { saved = []; listas = [{ id: hex(4), nome: 'Geral', criada: Date.now() }]; sel = listas[0].id; gravar(); gravarListas(); desenharListas(); desenharSalvos(); preencherDest(); msg('Todas as listas foram apagadas.', 'ok'); });
 $('retb').onclick = () => { const dias = +$('ret').value, lim = Date.now() - dias * 864e5, n = saved.filter(r => r.em && r.em < lim).length;
   if (!n) { msg('Nenhuma pessoa adicionada há mais de ' + dias + ' dias.', 'info'); return; }
   confirmar('Apagar pessoas antigas', n + ' pessoa(s) adicionadas há mais de ' + dias + ' dias serão apagadas das listas.', 'Apagar', () => { saved = saved.filter(r => !r.em || r.em >= lim); gravar(); desenharListas(); desenharSalvos(); preencherDest(); msg(n + ' pessoa(s) apagada(s).', 'ok'); }); };
+
+/* ---------- Receita Federal: a página abre a consulta e registra o que VOCÊ informar (não consulta sozinha) ---------- */
+const RF_URL = 'https://servicos.receita.fazenda.gov.br/servicos/cpf/consultasituacao/consultapublica.asp';
+let rfR = null;
+const RFV = { ok: ['check', 'Conferido na Receita', 'v-ok'], data: ['alert', 'Data divergente na Receita', 'v-data'], nome: ['alert', 'Nome divergente da Receita', 'v-data'], cpf: ['x', 'CPF não encontrado na Receita', 'v-cpf'] };
+function btnRF(r) { const v = RFV[r.verif] || ['search', 'Conferir CPF na Receita Federal (copia o CPF)', '']; const b = icBtn(v[0], v[1], () => abrirRF(r)); if (v[2]) b.classList.add(v[2]); return b; }
+function abrirRF(r) {
+  if (dig(r.cpf).length !== 11) { msg('Este registro ainda não tem um CPF completo para consultar.', 'erro'); return; }
+  rfR = r; try { if (navigator.clipboard) navigator.clipboard.writeText(dig(r.cpf)); } catch (e) { /* sem acesso à área de transferência */ }
+  window.open(RF_URL, '_blank', 'noopener');
+  $('rfi').textContent = 'CPF ' + r.cpf + ' copiado. Na página da Receita, cole o CPF, digite a data ' + r.nascimento + ', resolva a verificação e consulte. Depois informe aqui o que apareceu. Esta página não consulta a Receita sozinha: ela só registra o que você informar.';
+  $('rfs').value = ''; $('rfn').value = ''; $('rfr').textContent = ''; $('rf').hidden = false;
+}
+function setRF(r, k, v) { if (r.st) return aplicar(r, k, v, 'receita'); r[k] = FK[k](v); r.pos = Object.assign({}, r.pos, { [k]: true }); gravar(); desenharSalvos(); return true; }
+function marcarRF(r, v) { r.verif = v; if (r.st) desenharPend(); else { gravar(); desenharSalvos(); } }
+function rfRes(cls, texto, btns) { const v = $('rfr'); v.textContent = ''; const p = document.createElement('p'); p.className = 'vr ' + cls; p.textContent = texto; v.appendChild(p); (btns || []).forEach(b => v.appendChild(b)); }
+$('rfab').onclick = () => { if (rfR) window.open(RF_URL, '_blank', 'noopener'); };
+$('rffe').onclick = () => { $('rf').hidden = true; };
+$('rfok').onclick = () => {
+  const r = rfR; if (!r) return; const s = $('rfs').value, n = $('rfn').value.trim();
+  if (!s) return rfRes('w', 'Escolha o resultado da consulta.');
+  if (s === 'dt') { marcarRF(r, 'data'); const m = String(r.nascimento).match(/^(\d\d)\/(\d\d)\/(\d{4})$/), alt = m && +m[1] <= 12 && +m[2] <= 12 && m[1] !== m[2] ? m[2] + '/' + m[1] + '/' + m[3] : null;
+    return rfRes('e', 'A Receita encontrou o CPF, mas a data não confere. Releia a data na ficha' + (alt ? ' ou teste com dia e mês trocados' : '') + '.', alt ? [chipB('Usar ' + alt, () => { setRF(r, 'nascimento', alt); marcarRF(r, ''); rfRes('w', 'Data alterada para ' + alt + '. Consulte a Receita de novo para confirmar.'); })] : []); }
+  if (s === 'nf') { marcarRF(r, 'cpf'); const cs = cpfHip(r);
+    return rfRes('e', 'CPF não encontrado: provavelmente há um dígito lido errado.' + (cs.length ? ' Sugestões com base na imagem:' : ' Releia o CPF na ficha.'), cs.map(c => chipB(c, () => { setRF(r, 'cpf', c); marcarRF(r, ''); rfRes('w', 'CPF alterado. Consulte a Receita de novo para confirmar.'); }))); }
+  if (!n) return rfRes('w', 'Digite o nome que a Receita mostrou.');
+  const sm = sim(r.nome, n), of = titulo(n), nota = s === 'x' ? ' Atenção: a situação do CPF não é regular; avise o responsável.' : '';
+  if (sm >= 0.999) { marcarRF(r, 'ok'); return rfRes('ok', '✔ Conferido: nome, CPF e data batem com a Receita.' + nota); }
+  const usar = () => chipB('Usar o nome da Receita', () => { setRF(r, 'nome', of); marcarRF(r, 'ok'); rfRes('ok', '✔ Nome corrigido para o oficial e conferido.' + nota); });
+  if (sm >= 0.6) return rfRes('w', 'O nome difere da ficha (' + Math.round(sm * 100) + '% parecido). Como a Receita aceitou o CPF e a data, o nome oficial é o mais confiável: ' + of, [usar(), chipB('Manter o da ficha', () => { marcarRF(r, 'nome'); rfRes('w', 'Mantido e marcado como divergente.'); })]);
+  const cs = cpfHip(r);
+  rfRes('e', 'Nome muito diferente do da ficha: o CPF pode ser de outra pessoa ou ter sido lido errado. Confira a ficha.' + (cs.length ? ' Se o CPF estiver errado, tente:' : ''), [usar(), chipB('Marcar como divergente', () => marcarRF(r, 'nome'))].concat(cs.map(c => chipB(c, () => { setRF(r, 'cpf', c); marcarRF(r, ''); rfRes('w', 'CPF alterado. Consulte novamente.'); }))));
+};
 
 /* ---------- configuração ---------- */
 const cfg = Leitura.cfg; $('cu').value = cfg.url; $('ct').value = cfg.token; $('cgk').value = cfg.gkey; $('cgm').value = cfg.gmodel; $('cgr').value = cfg.greserva.join(', '); $('gauto').checked = localStorage.getItem('g.auto') !== '0';

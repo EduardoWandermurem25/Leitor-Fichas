@@ -2,7 +2,7 @@
 (function (root) {
 'use strict';
 let historico = () => [];
-const CAMPOS = ["nome", "cpf", "nascimento"], ROT = { nome: "Nome", cpf: "CPF", nascimento: "Nascimento" };
+const CAMPOS = ["nome", "cpf", "nascimento", "email"], ROT = { nome: "Nome", cpf: "CPF", nascimento: "Nascimento", email: "E-mail" }, OPCIONAIS = { email: true };
 const FONTES = { gemini: "Gemini", google: "Google Vision", azure: "Azure Read", cmp: "Releitura do recorte", re: "Nova análise do recorte" };
 const dig=s=>String(s||"").replace(/\D/g,"");
 const fmtCpf=s=>{const d=dig(s);return d.length===11?d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,"$1.$2.$3-$4"):String(s||"").trim()};
@@ -32,28 +32,44 @@ function corrigir(n){const K=new Map();historico().forEach(r=>String(r.nome||"")
 function dataOk(s){const m=String(s).match(/^(\d\d)\/(\d\d)\/(\d{4})$/);if(!m)return false;const d=new Date(+m[3],+m[2]-1,+m[1]);
  return d.getDate()==+m[1]&&d.getMonth()==+m[2]-1&&m[3]>=1920&&d<=new Date()}
 const norm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
-const NV={nome:v=>norm(v),cpf:v=>dig(v),nascimento:v=>fmtData(v)};
-const FK={nome:v=>titulo(v),cpf:v=>fmtCpf(v),nascimento:v=>fmtData(v)};
-const validoK=(k,v)=>k==="cpf"?cpfOk(v):k==="nascimento"?dataOk(v):(/^\S{2,}(\s+\S+)+$/.test(String(v||"").trim())&&!/\d/.test(v));
+const EMAIL_RE = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+const DOMINIOS = ['gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'yahoo.com.br', 'icloud.com', 'live.com', 'msn.com', 'uol.com.br', 'bol.com.br', 'terra.com.br', 'ig.com.br', 'globo.com', 'protonmail.com', 'outlook.com.br', 'hotmail.com.br'];
+function limparEmail(v) { // aceita escrita manuscrita "joao @ gmail . com" e ignora texto extra colado (ex.: assinatura)
+  let t = String(v == null ? '' : v).trim().toLowerCase().replace(/[\u2018\u2019\u201c\u201d]/g, '').replace(/\s*@\s*/g, '@').replace(/\s*\.\s*/g, '.');
+  const toks = t.split(/\s+/).filter(Boolean), com = toks.filter(x => x.includes('@'));
+  const limpa = x => x.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+  if (!toks.length) return { email: '', extra: false };
+  if (!com.length) return { email: limpa(toks.join('')), extra: false };
+  return { email: limpa(com[0]), extra: toks.length > 1 };
+}
+function emailOk(e) { e = String(e || ''); const at = e.lastIndexOf('@'); return e.length <= 254 && at >= 1 && at <= 64 && !/\.\./.test(e) && EMAIL_RE.test(e); }
+function sugerirEmail(e) { // só sugestão: nunca é aplicada sozinha
+  const i = String(e || '').lastIndexOf('@'); if (i < 1) return null; const d = e.slice(i + 1); if (DOMINIOS.includes(d) || d.length < 6) return null;
+  let best = null, bd = 3; DOMINIOS.forEach(x => { const dd = lev(d, x); if (dd < bd && Math.abs(d.length - x.length) <= 2) { bd = dd; best = x; } });
+  return best ? e.slice(0, i + 1) + best : null;
+}
+const NV={nome:v=>norm(v),cpf:v=>dig(v),nascimento:v=>fmtData(v),email:v=>limparEmail(v).email};
+const FK={nome:v=>titulo(v),cpf:v=>fmtCpf(v),nascimento:v=>fmtData(v),email:v=>limparEmail(v).email};
+const validoK=(k,v)=>k==="cpf"?cpfOk(v):k==="nascimento"?dataOk(v):k==="email"?emailOk(v):(/^\S{2,}(\s+\S+)+$/.test(String(v||"").trim())&&!/\d/.test(v));
 const mask=(k,v)=>{if(k!=="cpf")return v||"";const d=dig(v);return d.length===11?"***."+d.slice(3,6)+"."+d.slice(6,9)+"-**":"(incompleto)"};
 const cn=x=>typeof x==="number"&&x>=0&&x<=1?x:null;
 const avgC=a=>a.length?a.reduce((s,x)=>s+(x.c==null?.5:x.c),0)/a.length:0;
 const cpfSim=(x,y)=>{const a=dig(x),b=dig(y);if(a.length!==11||b.length!==11)return 0;let n=0;for(let i=0;i<11;i++)if(a[i]===b[i])n++;return n/11};
 function cpfHip(r){return r.ev&&r.ev.cpf&&r.ev.cpf.length&&dig(r.cpf).length===11?cpfSug(r.cpf,true,r.ev.cpf):[]}
-function leit(s,o,k){const ileg=(o.ilegivel||[]).includes(k)||o[k]==null||String(o[k]).trim()==="";
+function leit(s,o,k){const vazio=o[k]==null||String(o[k]).trim()==="",ileg=(o.ilegivel||[]).includes(k)||(vazio&&!OPCIONAIS[k]);
  return{s,m:s,modelo:o.modelo||'',v:o[k]==null?"":String(o[k]).trim(),c:o.confianca&&typeof o.confianca==="object"?cn(o.confianca[k]):null,ileg,
   dub:k==="cpf"&&Array.isArray(o.digitos_duvidosos)?o.digitos_duvidosos.map(Number).filter(n=>n>=1&&n<=11):[],
-  alt:k==="nome"?(Array.isArray(o.alternativas_nome)?o.alternativas_nome:[]):k==="cpf"?(Array.isArray(o.alternativas_cpf)?o.alternativas_cpf:[]):[],
-  amb:k==="nascimento"&&!!o.data_ambigua,raw:k==="nascimento"?String(o.nascimento_original||""):"",opc:[]}}
+  alt:k==="nome"?(Array.isArray(o.alternativas_nome)?o.alternativas_nome:[]):k==="cpf"?(Array.isArray(o.alternativas_cpf)?o.alternativas_cpf:[]):k==="email"?(Array.isArray(o.alternativas_email)?o.alternativas_email:[]):[],
+  amb:k==="nascimento"&&!!o.data_ambigua,raw:k==="nascimento"?String(o.nascimento_original||""):"",extra:k==="email"&&!vazio&&limparEmail(o[k]).extra,opc:[]}}
 function alinhar(A,B){const sc=(a,b)=>{const c=sim(a.nome,b.nome)*.6+cpfSim(a.cpf,b.cpf)*.4,ya=+a.linha_y,yb=+b.linha_y;return isFinite(ya)&&isFinite(yb)?c*.7+Math.max(0,1-Math.abs(ya-yb)/60)*.3:c};
  const used=new Set(),out=[];
  A.forEach(a=>{const v=B.map((b,j)=>used.has(j)?-1:sc(a,b)),o=v.map((x,j)=>j).sort((x,y)=>v[y]-v[x]),bi=o[0],b1=bi==null?-1:v[bi],b2=o.length>1?v[o[1]]:-1;
   if(bi!=null&&b1>=.5&&(b2<0||b1-b2>=.1)){used.add(bi);out.push({a,b:B[bi],j:bi})}else out.push({a,b:null})});
  B.forEach((b,j)=>{if(!used.has(j))out.push({a:null,b})});return out}
 function leitCmp(o,k,s,m){const amb=Array.isArray(o.ambiguos)?o.ambiguos.filter(x=>x&&typeof x==="object"):[],v=o.valor==null?"":String(o.valor).trim();
- return{s,m:m||s,v,c:cn(o.confianca),ileg:!!o.ilegivel||v==="",dub:k==="cpf"?amb.map(x=>+x.pos).filter(n=>n>=1&&n<=11):[],alt:[],amb:false,raw:"",opc:k==="cpf"?amb:[]}}
+ return{s,m:m||s,v,c:cn(o.confianca),ileg:!!o.ilegivel||(v===""&&!OPCIONAIS[k]),dub:k==="cpf"?amb.map(x=>+x.pos).filter(n=>n>=1&&n<=11):[],alt:[],amb:false,raw:"",opc:k==="cpf"?amb:[]}}
 function consolidar(r){r.alt={};r.ev={cpf:[]};
- for(const k of CAMPOS){const L=r.src[k],n=L.length,ok=L.filter(x=>!x.ileg),G={};
+ for(const k of CAMPOS){const L=r.src[k]||(r.src[k]=[]),opt=!!OPCIONAIS[k],n=L.length,ok=L.filter(x=>!x.ileg),G={};
   ok.forEach(x=>{const kk=NV[k](x.v);(G[kk]=G[kk]||[]).push(x)});
   const gr=Object.values(G).sort((a,b)=>b.length-a.length||avgC(b)-avgC(a)),top=gr[0]||[];
   const motores=new Set(top.map(x=>x.m||x.s)).size,pick=top.slice().sort((a,b)=>(b.c==null?.5:b.c)-(a.c==null?.5:a.c))[0],hum=r.res[k];
@@ -64,7 +80,7 @@ function consolidar(r){r.alt={};r.ev={cpf:[]};
   if(k==="cpf"){const ds=ok.map(x=>dig(x.v)).filter(d=>d.length===11),pos=new Set(L.flatMap(x=>x.dub));for(let i=0;i<11;i++)if(new Set(ds.map(d=>d[i])).size>1)pos.add(i+1);L.forEach(x=>(x.opc||[]).forEach(o=>pos.add(+o.pos)));r.ev.cpf=[...pos].filter(p=>p>=1&&p<=11).sort((a,b)=>a-b)}
   let sc=!ok.length?0:n>=3?(top.length===n?70:top.length>=2?45:15):n===2?(top.length===2?55:15):20;
   sc+=Math.round(avgC(top)*15);
-  const val=!!v&&validoK(k,v);sc+=val?(k==="nome"?10:15):-40;
+  const val=opt?(!v||validoK(k,v)):(!!v&&validoK(k,v));sc+=val?(k==="nome"?10:15):-40;
   const estr=k==="nascimento"&&val&&idadeEstranha(v),borr=r.nit!=null&&r.nit<25;
   if(estr){sc-=10;mot.push("Idade fora do comum: confira o ano.")}
   if(ileg.length){sc-=35;mot.push(ileg.map(x=>FONTES[x.s]).join(", ")+" marcou ilegível.")}
@@ -74,22 +90,27 @@ function consolidar(r){r.alt={};r.ev={cpf:[]};
   if(gr.length>1)mot.push("Leituras divergentes: "+gr.map(g=>g.map(x=>FONTES[x.s]).join(" + ")+" leu “"+FK[k](g[0].v)+"”").join(" | ")+".");
   else if(top.length&&!strict)mot.push("Diferença de acentos ou maiúsculas entre as leituras.");
   if(motores<2)mot.push("Só um mecanismo de leitura concordante ("+n+" leitura(s) no total): confira com a ficha.");
-  if(!val&&v)mot.push(k==="cpf"?"CPF inválido (tamanho ou dígitos verificadores).":k==="nascimento"?"Data inexistente ou fora do padrão DD/MM/AAAA.":"Nome incompleto.");
-  if(!v)mot.push("Sem leitura utilizável.");
+  if(!val&&v)mot.push(k==="cpf"?"CPF inválido (tamanho ou dígitos verificadores).":k==="nascimento"?"Data inexistente ou fora do padrão DD/MM/AAAA.":k==="email"?"E-mail inválido (use o formato nome@provedor.com).":"Nome incompleto.");
+  if(!v&&!opt)mot.push("Sem leitura utilizável.");
+  const extra=k==="email"&&L.some(x=>x.extra);if(extra){sc-=10;mot.push("Havia texto junto ao e-mail (assinatura?). Ele foi ignorado: confira.")}
+  const sg=k==="email"&&val&&v?sugerirEmail(v):null;if(sg){sc-=5;mot.push("Domínio parecido com um provedor comum: confira se não é erro de escrita.")}
+  if(opt&&!v&&!n)mot.push("E-mail não lido nesta ficha.");
   sc=Math.max(0,Math.min(100,sc));
-  let niv=(!val||!ok.length||sc<35)?"r":(motores>=2&&top.length===n&&strict&&!ileg.length&&!amb&&!dois&&!estr&&!borr&&sc>=80)?"g":"y";
+  const verde=motores>=2&&top.length===n&&strict&&!ileg.length&&!amb&&!dois&&!estr&&!borr&&!extra&&!sg&&sc>=80;
+  let niv=opt?(!val?"r":(!n&&!hum)?"g":verde?"g":"y"):((!val||!ok.length||sc<35)?"r":verde?"g":"y");
   const auto=niv;
   if(niv==="y"&&!mot.length)mot.push("Pontuação "+sc+" (verde exige 80 ou mais): confira com a ficha.");
-  if(hum){niv=(hum==="ilegivel"||!val)?"r":"g";mot.unshift(hum==="ilegivel"?"Marcado como ilegível por uma pessoa.":"Conferido por uma pessoa ("+hum+").")}
+  if(hum){niv=hum==="ilegivel"?(opt?"g":"r"):!val?"r":"g";mot.unshift(hum==="ilegivel"?"Marcado como ilegível por uma pessoa.":"Conferido por uma pessoa ("+hum+").")}
   r.st[k]={nivel:niv,score:sc,motivos:mot,humano:!!hum,auto};
-  const alt=[],add=(x,why)=>{x=FK[k](x||"");if(x&&x!==v&&!alt.some(a=>a.v===x)&&(k!=="cpf"||cpfOk(x))&&(k!=="nascimento"||dataOk(x)))alt.push({v:x,why})};
+  const alt=[],add=(x,why)=>{x=FK[k](x||"");if(x&&x!==v&&!alt.some(a=>a.v===x)&&(k!=="cpf"||cpfOk(x))&&(k!=="nascimento"||dataOk(x))&&(k!=="email"||emailOk(x)))alt.push({v:x,why})};
   gr.slice(1).forEach(g=>add(g[0].v,g.map(x=>FONTES[x.s]).join(" + ")));
   L.forEach(x=>(x.alt||[]).forEach(a=>{if(a)add(String(a),"alternativa de "+FONTES[x.s])}));
   if(k==="cpf"&&dig(v).length===11)L.forEach(x=>(x.opc||[]).forEach(o=>{const p=+o.pos;(o.opcoes||[]).forEach(ch=>{if(/^\d$/.test(String(ch))&&p>=1&&p<=11){const d=dig(v);add(d.slice(0,p-1)+ch+d.slice(p),"dígito "+p+" ambíguo na imagem")}})}));
   if(k==="nascimento"&&v){const m=v.match(/^(\d\d)\/(\d\d)\/(\d{4})$/);if(m&&+m[1]<=12&&+m[2]<=12&&m[1]!==m[2]&&(amb||gr.length>1))add(m[2]+"/"+m[1]+"/"+m[3],"dia e mês trocados (use só se a ficha estiver em mês/dia)");const t=trocaDM(v);if(t)add(t,"dia e mês parecem trocados")}
+  if(sg)add(sg,"domínio parecido com um provedor comum (não aplicado)");
   if(k==="nome"&&v){const hs=corrigir(v);if(hs!==v)add(hs,"sugestão do histórico (não aplicada)")}
   r.alt[k]=alt.slice(0,6)}
- if(!r.orig){r.orig={nome:r.nome,cpf:r.cpf,nascimento:r.nascimento};r.nv0={};CAMPOS.forEach(k=>r.nv0[k]=r.st[k].auto)}}
+ if(!r.orig){r.orig={nome:r.nome,cpf:r.cpf,nascimento:r.nascimento,email:r.email||""};r.nv0={};CAMPOS.forEach(k=>r.nv0[k]=r.st[k].auto)}}
 function enh(img,mode){const W=img.width,H=img.height,D=img.data,sw=Math.max(16,Math.round(W/12)),sh=Math.max(16,Math.round(H/12));
  const gs=new Float32Array(sw*sh),cnt=new Float32Array(sw*sh);
  for(let y=0;y<H;y++){const sy=Math.min(sh-1,(y*sh/H)|0);for(let x=0;x<W;x++){const sx=Math.min(sw-1,(x*sw/W)|0),o=(y*W+x)*4;gs[sy*sw+sx]+=D[o]*.299+D[o+1]*.587+D[o+2]*.114;cnt[sy*sw+sx]++}}
@@ -126,7 +147,7 @@ async function recorte(bm,b,pad,bw){const W=bm.width,H=bm.height,px=(b[2]-b[0])/
  const c=document.createElement("canvas");c.width=Math.max(20,Math.round(w*k));c.height=Math.max(20,Math.round(h*k));const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(bm,x0,y0,w,h,0,0,c.width,c.height);
  if(bw){const im=x.getImageData(0,0,c.width,c.height);enh(im,"gray");x.putImageData(im,0,0)}
  return new Promise(r=>c.toBlob(r,"image/jpeg",.92))}
-const api = { CAMPOS, CONF, FK, FONTES, MES, NV, ROT, UF, adapt, alinhar, ano2, avgC, caixaOk, cn, consolidar, corrigir, cpfHip, cpfOk, cpfSim, cpfSug, dataOk, dig, enh, fmtCpf, fmtData, idadeEstranha, leit, leitCmp, lev, mask, nitidez, norm, recorte, regiao, sharpen, sim, titulo, trocaDM, validoK, warp };
+const api = { emailOk, limparEmail, sugerirEmail, DOMINIOS, OPCIONAIS, CAMPOS, CONF, FK, FONTES, MES, NV, ROT, UF, adapt, alinhar, ano2, avgC, caixaOk, cn, consolidar, corrigir, cpfHip, cpfOk, cpfSim, cpfSug, dataOk, dig, enh, fmtCpf, fmtData, idadeEstranha, leit, leitCmp, lev, mask, nitidez, norm, recorte, regiao, sharpen, sim, titulo, trocaDM, validoK, warp };
 api.setHistorico = f => { historico = f; };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Nucleo = api;
 })(typeof window !== 'undefined' ? window : globalThis);
