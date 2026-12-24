@@ -1,5 +1,11 @@
 # Leitor de fichas · Etapa 2: leitura, conferência e planilha
 
+## Novidades: arquivo do computador, e-mail e Receita Federal
+- **Enviar arquivos pelo computador:** na seção Fotos, arraste imagens para a área tracejada, clique para escolher ou cole com Ctrl+V. Aceita JPG, PNG e WEBP até 25 MB (PDF e HEIC não são lidos). As imagens seguem o mesmo caminho das fotos do celular: recorte, leitura, conferência.
+- **E-mail:** novo campo depois da data de nascimento, **opcional** (em branco é aceito). A leitura é instruída a parar no e-mail e **ignorar a área de assinatura**; se algum texto vier colado ao e-mail, ele é descartado e o campo fica amarelo para você conferir. Aceita e-mails de qualquer provedor ou domínio (gmail, hotmail, outlook, yahoo, uol, corporativos, .com.br, .gov.br etc.). A página confere apenas o **formato** e sugere (sem aplicar) correção de domínios parecidos com provedores comuns, como gmial.com. **Ela não consegue confirmar que a caixa de e-mail existe.** No "Ajustar colunas" há uma 5ª linha para o e-mail; a assinatura fica depois dela.
+- **Receita Federal:** o botão com a lupa, em cada linha da conferência e da lista, copia o CPF e abre a consulta pública. Como a consulta exige uma verificação anti-robô, **a página não consulta sozinha**: você informa o que a Receita mostrou e ela compara o nome, sugere o nome oficial, aponta data divergente e CPF não encontrado, e grava a marca de conferência (também no CSV).
+- **Servidor:** se você usa o Cloudflare, atualize o `worker/index.js` (os pedidos agora incluem o e-mail).
+
 ## Estabilidade do Gemini (erro "alta demanda" / 503 / 429)
 O erro "This model is currently experiencing high demand" é uma resposta **503 do próprio Google**: o modelo está sobrecarregado naquele momento. Não é erro de chave nem do site. O site agora:
 - tenta de novo sozinho (padrão: 5 vezes) em 429, 500, 503, 504, falha de rede e timeout, com espera crescente de 1,5 s, 3 s, 6 s… (metade fixa + metade aleatória, máx. 30 s) e respeitando o tempo que o Google pedir;
@@ -8,6 +14,9 @@ O erro "This model is currently experiencing high demand" é uma resposta **503 
 - pausa todas as requisições enquanto o Gemini se recupera;
 - mostra o erro na foto, com **Tentar novamente** (só aquela foto) e **Cancelar leitura**;
 - mantém o que já foi lido, não relê imagem idêntica, substitui (não duplica) a leitura ao reler uma foto, não duplica um registro já adicionado e guarda a conferência em andamento (recuperável ao reabrir);
+- se o modelo principal continuar com alta demanda depois das tentativas, usa os **modelos reserva** que você informar (sempre Gemini; o modelo usado aparece na tela de conferência);
+- se mesmo assim falhar, **repete sozinho a foto depois de 2, 5 e 10 minutos** (pode cancelar);
+- o botão **Listar modelos disponíveis para a minha chave** mostra os nomes válidos, para você escolher principal e reservas;
 - usa **somente o Gemini**: não há troca automática para outro serviço. Se o erro persistir, tente outro horário ou outro modelo Gemini na Configuração.
 
 ## Modo sem custo (não precisa de Google, Azure nem Cloudflare)
@@ -15,7 +24,7 @@ Pule o "Passo a passo para ligar a leitura". Receba as fotos, use **Recortar** s
 
 ## Teste de qualidade com o Gemini (somente fichas FICTÍCIAS)
 1. Em aistudio.google.com crie uma chave de API (opção "Get API key"). Anote o nome de um modelo "flash" que apareça disponível para você no AI Studio (os nomes mudam com o tempo).
-2. No Worker do Cloudflare, atualize o código com `worker/index.js` e crie: `GEMINI_KEY` (Secret) e `GEMINI_MODEL` (Texto, o nome do modelo).
+2. No Worker do Cloudflare, atualize o código com `worker/index.js` e crie: `GEMINI_KEY` (Secret) e `GEMINI_MODEL` (Texto, o nome do modelo). Opcional: `GEMINI_MODEL_RESERVA` (Texto, nomes de modelos Gemini separados por vírgula).
 3. Envie para `docs` os arquivos `index.html`, `leitura.js`, `planilha.js` e `nucleo.js`.
 4. No site, em **Configuração da leitura → Testar conexão**, aparece "Gemini (somente fichas fictícias)". Marque **"Confirmo que as fichas são fictícias"** (a leitura é bloqueada sem isso).
 5. Peça a 3 ou 4 pessoas para escrever à mão 20 a 30 fichas com nomes e CPFs inventados e guarde o gabarito. Leia as fichas e conte quantos campos precisaram de correção. Para números mais precisos use o benchmark da pasta `leitor-ocr` (`GEMINI_KEY` e `GEMINI_MODEL` no ambiente).
