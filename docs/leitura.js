@@ -54,9 +54,14 @@ const cfg = {
   disponiveis: [], layout: JSON.parse(localStorage.getItem('ocr.layout') || 'null')
 };
 const mes = () => new Date().toISOString().slice(0, 7);
-const Uso = { // contador local de chamadas (ajuda a vigiar a cota gratuita; não é o valor oficial do provedor)
-  ler() { try { const u = JSON.parse(localStorage.getItem('ocr.uso') || '{}'); return u.mes === mes() ? u : { mes: mes() }; } catch (e) { return { mes: mes() }; } },
-  somar(p, n) { const u = this.ler(); u[p] = (u[p] || 0) + (n || 1); localStorage.setItem('ocr.uso', JSON.stringify(u)); if (Leitura.aoUso) Leitura.aoUso(u); }
+const Uso = { // contador local (ajuda a vigiar a cota gratuita; não é o valor oficial do provedor). gemini = leituras concluídas; gemini_tent = tentativas enviadas ao Google
+  ler() {
+    try { const u = JSON.parse(localStorage.getItem('ocr.uso') || '{}'); if (u.mes !== mes()) return { mes: mes(), v: 2 };
+      if (!u.v) { u.gemini_tent = u.gemini || 0; u.gemini = 0; u.v = 2; localStorage.setItem('ocr.uso', JSON.stringify(u)); } // versão antiga contava cada tentativa como "chamada"
+      return u; } catch (e) { return { mes: mes(), v: 2 }; }
+  },
+  somar(p, n) { const u = this.ler(); u.v = 2; u[p] = (u[p] || 0) + (n || 1); localStorage.setItem('ocr.uso', JSON.stringify(u)); if (Leitura.aoUso) Leitura.aoUso(u); },
+  zerar() { localStorage.setItem('ocr.uso', JSON.stringify({ mes: mes(), v: 2 })); localStorage.removeItem('g.diario'); if (Leitura.aoUso) Leitura.aoUso(this.ler()); }
 };
 async function req(path, opts) {
   if (!cfg.url || !cfg.token) throw new Error('Configure o endereço do servidor e a chave de acesso.');
@@ -153,7 +158,7 @@ async function geminiChamar(feitor) {
     if (sinal && sinal.aborted) throw abortErr();
     if (GC.dia && usoDia() >= GC.dia) throw new Error('Limite diário local de ' + GC.dia + ' requisições atingido. Aumente em Configuração ou continue amanhã.');
     const lib = await adquirir(sinal); let r, fatal = null;
-    try { await aguardarJanela(sinal); somaDia(); Uso.somar('gemini'); r = await feitor(sinal); }
+    try { await aguardarJanela(sinal); Uso.somar('gemini_tent'); r = await feitor(sinal); if (r.ok || r.status === 429) somaDia(); if (r.ok) Uso.somar('gemini'); }
     catch (e) { if (e && (e.cancelado || e.permanente)) fatal = e; else r = { ok: false, status: 0, rede: true, corpo: null }; }
     lib(); if (fatal) throw fatal;
     if (r.ok) { GS.falhas = 0; return r.texto; }
@@ -205,9 +210,16 @@ async function gemini(blob, modo) {
     catch (e) { if (tj === 2) throw new Error('O Gemini devolveu uma resposta que não pôde ser lida. Use “Tentar novamente”.'); }
   }
 }
+async function testarGeminiLeve() { // verificação sem gerar texto: só confirma que a chave e o modelo existem (usada na conexão automática)
+  let r; try { r = await fetch(GURL(cfg.gmodel), { headers: { 'x-goog-api-key': cfg.gkey } }); } catch (e) { throw new Error(REDE_G); }
+  if (r.ok || r.status === 429 || r.status >= 500) return; // 429/5xx: a chave é válida, o Google só está ocupado
+  if (r.status === 404) throw new Error('Gemini: modelo não encontrado. Confira o nome em aistudio.google.com.');
+  if ([400, 401, 403].includes(r.status)) throw new Error('Gemini: chave recusada (confira se é uma chave de API do AI Studio, sem espaços).');
+  throw new Error('Gemini: erro ' + r.status);
+}
 async function testarGeminiDireto() { // faz uma chamada mínima real (a mesma que a leitura usa) e mostra a resposta verdadeira do Google
-  let r; try { r = await fetch(GURL(cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: JSON.stringify({ contents: [{ parts: [{ text: 'Responda apenas: ok' }] }], generationConfig: { maxOutputTokens: 16, temperature: 0 } }) }); } catch (e) { throw new Error(REDE_G); }
-  if (r.ok) { Uso.somar('gemini'); return; }
+  Uso.somar('gemini_tent'); let r; try { r = await fetch(GURL(cfg.gmodel) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: JSON.stringify({ contents: [{ parts: [{ text: 'Responda apenas: ok' }] }], generationConfig: { maxOutputTokens: 16, temperature: 0 } }) }); } catch (e) { throw new Error(REDE_G); }
+  if (r.ok) return;
   const j = await r.json().catch(() => ({})), m = String((j.error && j.error.message) || '').slice(0, 200);
   const dica = r.status === 404 ? ' Confira o nome do modelo no AI Studio; seu projeto pode não ter acesso a ele.' : r.status === 429 ? ' Cota gratuita esgotada ou muitos pedidos seguidos; tente mais tarde.' : [400, 401, 403].includes(r.status) ? ' Confira a chave e se o modelo está liberado para o seu projeto.' : '';
   throw new Error('Gemini (HTTP ' + r.status + '): ' + (m || 'sem detalhes') + '.' + dica);
@@ -242,10 +254,10 @@ async function listarModelos() {
   const j = await r.json().catch(() => ({}));
   return (j.models || []).filter(m => /gemini/i.test(m.name || '') && (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
 }
-async function testar() {
-  let ps = [];
-  if (cfg.url || cfg.token) { const r = await req('/config'); if (!r.ok) throw new Error('Servidor respondeu ' + r.status); const cj = await r.json(); ps = cj.provedores || []; cfg.nmodelos = +cj.modelos_gemini || 1; }
-  if (cfg.gkey || cfg.gmodel) { if (!cfg.gkey || !cfg.gmodel) throw new Error('Para o modo direto, informe a chave E o modelo do Gemini.'); await testarGeminiDireto(); if (!ps.includes('gemini')) ps.push('gemini'); }
+async function testar(opts) {
+  opts = opts || {}; let ps = [];
+  if (!opts.soGemini && (cfg.url || cfg.token)) { const r = await req('/config'); if (!r.ok) throw new Error('Servidor respondeu ' + r.status); const cj = await r.json(); ps = cj.provedores || []; cfg.nmodelos = +cj.modelos_gemini || 1; }
+  if (cfg.gkey || cfg.gmodel) { if (!cfg.gkey || !cfg.gmodel) throw new Error('Para o modo direto, informe a chave E o modelo do Gemini.'); if (opts.leve) { try { await testarGeminiLeve(); } catch (e) { if (e.message !== REDE_G) throw e; } } else await testarGeminiDireto(); if (!ps.includes('gemini')) ps.push('gemini'); }
   if (!cfg.url && !cfg.token && !cfg.gkey) throw new Error('Informe o servidor e a chave de acesso (Cloudflare) OU a chave e o modelo do Gemini (modo direto).');
   cfg.disponiveis = ps; return ps;
 }

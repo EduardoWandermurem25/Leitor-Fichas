@@ -10,7 +10,7 @@
 <nav class="navs"><button class="nv" data-nav="fotos"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg><span>Fotos</span></button><button class="nv" data-nav="conferencia"><svg class="i" aria-hidden="true"><use href="#i-review"/></svg><span>Conferência</span><em class="nbadge" hidden>0</em></button><button class="nv" data-nav="listas"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>Listas</span></button><button class="nv" data-nav="config"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>Configuração</span></button></nav>
 <p class="mut side-foot"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg> Dados pessoais (LGPD): compartilhe o acesso só com quem precisa.</p></aside>
 <div class="main">
-<header class="top"><div><h1 id="vtit">Fotos</h1><p class="mut" id="vsub">Conecte o celular e receba as fichas.</p></div></header>
+<header class="top"><div><h1 id="vtit">Fotos</h1><p class="mut" id="vsub">Conecte o celular e receba as fichas.</p></div><button class="pill off" id="gpill" type="button">Gemini: sem conta</button></header>
 <main>
 
 <section data-view="fotos">
@@ -70,12 +70,19 @@
   <p class="mut">Opcional. Sem isto, use <b>Digitar ficha</b>. As chaves não ficam salvas no GitHub: a chave de acesso e a chave do Gemini ficam só nesta aba.</p>
   <div class="grid2"><div><label class="cmp" for="cu">Endereço do servidor (…workers.dev)</label><input type="text" id="cu" autocomplete="off"></div>
   <div><label class="cmp" for="ct">Chave de acesso</label><input type="password" id="ct" autocomplete="off"></div></div>
-  <h3>Modo direto com Gemini (teste)</h3>
+  <h3>Gemini (conta salva neste computador)</h3>
+  <div class="contas"><label class="cmp" for="gconta">Conta do Gemini</label>
+   <div class="bar"><select id="gconta"></select><button id="gnova">+ Nova conta</button><button class="d" id="gexcl">Excluir</button></div>
+   <label class="cmp" for="gnome">Nome da conta</label><input type="text" id="gnome" maxlength="40" autocomplete="off" placeholder="Ex.: Conta da secretaria"></div>
   <p class="mut">Deixe o servidor em branco e informe só a chave e o modelo. Use uma chave criada só para teste e apague-a depois.</p>
   <div class="grid2"><div><label class="cmp" for="cgk">Chave de API do Gemini</label><input type="password" id="cgk" autocomplete="off"></div>
   <div><label class="cmp" for="cgm">Modelo principal (nome exato do AI Studio)</label><input type="text" id="cgm" list="cgml" autocomplete="off"><datalist id="cgml"></datalist></div></div>
   <label class="cmp" for="cgr">Modelos reserva (Gemini), separados por vírgula — usados só se o principal continuar com alta demanda</label><input type="text" id="cgr" list="cgml" autocomplete="off">
   <div class="bar"><button id="cmod">Listar modelos disponíveis para a minha chave</button><span class="mut" id="cmst"></span></div>
+  <div class="opts"><label><input type="checkbox" id="glembrar" checked> Lembrar esta conta neste computador e conectar sozinho ao abrir o site</label></div>
+  <label class="cmp" for="gsenha">Senha para proteger a chave (opcional)</label><input type="password" id="gsenha" autocomplete="new-password">
+  <p class="mut">Sem senha, a chave fica salva em texto no navegador deste computador: use só em computador seu. Com senha, ela é guardada cifrada e a senha é pedida ao abrir o site. Se um dia desconfiar, apague a chave no AI Studio.</p>
+  <div class="bar"><button class="p" id="gsalvar">Salvar conta</button><span class="mut" id="gst"></span></div>
   <div class="opts"><label><input type="checkbox" id="ofict"> Confirmo que as fichas enviadas ao Gemini são <b>fictícias</b> (o plano gratuito do Google pode usar e revisar o conteúdo)</label></div>
   <h3>Estabilidade e limites de uso (Gemini)</h3>
   <p class="mut">Se o Gemini responder “alta demanda”, o sistema tenta de novo sozinho, com espera crescente. Aqui você limita o ritmo para não estourar a cota. Nada disso troca de serviço: só o Gemini é usado.</p>
@@ -87,7 +94,7 @@
   <div id="cprov" class="opts"></div>
   <div class="opts"><label><input type="checkbox" id="gauto" checked> Repetir sozinho as fotos que falharem por alta demanda (após 2, 5 e 10 minutos)</label></div>
   <div class="opts"><label><input type="checkbox" id="cauto"> Reler automaticamente os campos duvidosos (gasta mais chamadas)</label></div>
-  <p class="mut" id="uso"></p></div>
+  <p class="mut" id="uso"></p><div class="bar"><button id="uzero">Zerar contador do mês</button></div></div>
  <div class="card"><h2><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg> Dados e privacidade</h2>
   <p class="mut">As listas e a conferência em andamento ficam só neste navegador, neste computador. Exporte o CSV e apague quando não precisar mais.</p>
   <div class="bar"><button id="csvtodas"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg> Baixar CSV de todas as listas</button></div>
@@ -117,6 +124,10 @@
  <label class="cmp" for="rfn">Nome que a Receita mostrou (quando mostrou)</label><input type="text" id="rfn" autocomplete="off">
  <div id="rfr"></div>
  <div class="bar"><button id="rfab">Abrir a Receita de novo</button><span class="grow"></span><button id="rffe">Fechar</button><button class="p" id="rfok">Comparar e ajustar</button></div></div></div>
+
+<div id="dsb" class="modal" hidden><div class="box sm"><h2>Desbloquear conta do Gemini</h2><p class="mut" id="dsbn"></p>
+ <label class="cmp" for="dsbs">Senha</label><input type="password" id="dsbs" autocomplete="current-password"><p class="erro" id="dsbe"></p>
+ <div class="bar end"><button id="dsbcan">Agora não</button><button class="p" id="dsbok">Desbloquear</button></div></div></div>
 
 <div id="cf" class="modal" hidden><div class="box sm"><h2 id="cft">Confirmar</h2><p id="cfx" class="mut"></p>
  <div class="bar end"><button id="cfno">Cancelar</button><button class="d" id="cfok">Confirmar</button></div></div></div>

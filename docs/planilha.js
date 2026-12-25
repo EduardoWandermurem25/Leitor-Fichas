@@ -342,20 +342,98 @@ $('cmod').onclick = async () => { const b = $('cmod'); cfg.gkey = $('cgk').value
   try { const ms = await Leitura.listarModelos(); $('cgml').textContent = ''; ms.forEach(m => { const o = document.createElement('option'); o.value = m; $('cgml').appendChild(o); }); $('cmst').textContent = ms.length ? ms.length + ' modelo(s) disponíveis: ' + ms.slice(0, 8).join(', ') + (ms.length > 8 ? '…' : '') + '. Clique nos campos de modelo para escolher.' : 'Nenhum modelo com generateContent encontrado para esta chave.'; }
   catch (e) { $('cmst').textContent = 'Falha: ' + (e && e.message || 'erro') + '.'; }
   finally { b.classList.remove('load'); b.disabled = false; } }; $('cauto').checked = false;
+function aplicarProvedores(ps) {
+  const out = $('cprov'), antes = new Map([...out.querySelectorAll('input')].map(i => [i.value, i.checked])); out.textContent = '';
+  ps.forEach(p => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = p; c.checked = antes.has(p) ? antes.get(p) : true; l.append(c, ' ' + (p === 'gemini' ? 'Gemini (somente fichas fictícias)' : FONTES[p] || p)); out.appendChild(l); });
+}
 $('ctest').onclick = async () => {
   const bt = $('ctest'); bt.classList.add('load'); bt.disabled = true;
   cfg.url = $('cu').value; cfg.token = $('ct').value; cfg.gkey = $('cgk').value; cfg.gmodel = $('cgm').value; cfg.greserva = $('cgr').value; const out = $('cprov'); out.textContent = ''; $('cst').textContent = 'Testando…';
   try { const ps = await Leitura.testar(); if (!ps.length) { $('cst').textContent = 'Servidor conectado, mas sem provedor configurado.'; return; }
-    ps.forEach((p, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = p; c.checked = true; l.append(c, ' ' + (p === 'gemini' ? 'Gemini (somente fichas fictícias)' : FONTES[p] || p)); out.appendChild(l); });
+    aplicarProvedores(ps);
     $('cst').textContent = 'Conectado. Provedores: ' + ps.join(', ') + '.'; }
   catch (e) { $('cst').textContent = 'Falha: ' + (e && e.message || 'sem resposta') + '.'; }
   finally { bt.classList.remove('load'); bt.disabled = false; }
 };
-Leitura.aoUso = u => { $('uso').textContent = 'Chamadas neste mês (só deste navegador): Google ' + (u.google || 0) + ', Azure ' + (u.azure || 0) + ', Gemini ' + (u.gemini || 0) + '.' + ((u.google || 0) >= 800 ? ' Perto do limite gratuito do Google: confira a cota no console.' : ''); };
+Leitura.aoUso = u => {
+  const g = u.gemini || 0, t = u.gemini_tent || 0, o = []; if (u.google) o.push('Google Vision ' + u.google); if (u.azure) o.push('Azure ' + u.azure);
+  $('uso').textContent = 'Neste mês (só deste navegador): Gemini ' + g + (g === 1 ? ' leitura concluída' : ' leituras concluídas') + (t > g ? ' · ' + t + ' tentativas enviadas ao Google (inclui repetições por alta demanda e testes de conexão)' : '') + (o.length ? ' · ' + o.join(', ') : '') + '.' + ((u.google || 0) >= 800 ? ' Perto do limite gratuito do Google: confira a cota no console.' : '');
+};
+$('uzero').onclick = () => { Leitura.Uso.zerar(); msg('Contador do mês zerado.', 'ok'); };
 Leitura.aoUso(Leitura.Uso.ler());
 [['grpm', 'g.rpm', 8], ['gconc', 'g.conc', 1], ['gtent', 'g.tent', 5], ['gdia', 'g.dia', 0]].forEach(([id, k, pad]) => { const el = $(id); el.value = localStorage.getItem(k) || pad; el.addEventListener('change', () => { const v = Math.max(0, Math.round(+el.value || 0)); localStorage.setItem(k, v); msg('Ajuste salvo.', 'ok'); }); });
 $('ler').onclick = () => lerTodas(true);
 $('lcal').onclick = () => { const f = App.fotos[App.fotos.length - 1]; if (!f) { msg('Receba uma foto de ficha primeiro.'); return; } Layout.abrir(f); };
+/* ---------- contas do Gemini: salvas neste navegador, conectam sozinhas ao abrir ---------- */
+const CK = 'g.contas.v1', CA = 'g.conta.ativa';
+let contas = (() => { try { const a = JSON.parse(localStorage.getItem(CK) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
+const abertas = {}; let ultVerif = 0, pendenteUnlock = null; // abertas: id -> chave em claro, só na memória desta aba
+const contaAtiva = () => contas.find(c => c.id === localStorage.getItem(CA)) || null;
+function gravarContas() { try { localStorage.setItem(CK, JSON.stringify(contas)); return true; } catch (e) { msg('Não foi possível salvar as contas neste navegador.', 'erro'); return false; } }
+const bytes64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), deBytes64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+async function chaveSenha(senha, sal) { const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sal, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+async function cifrar(texto, senha) { const sal = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), k = await chaveSenha(senha, sal); return { s: bytes64(sal), i: bytes64(iv), c: bytes64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(texto))) }; }
+async function decifrar(enc, senha) { const k = await chaveSenha(senha, deBytes64(enc.s)); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deBytes64(enc.i) }, k, deBytes64(enc.c))); }
+function pilula(estado, texto, dica) { const b = $('gpill'); b.className = 'pill ' + estado; b.textContent = texto; b.title = dica || ''; }
+function desenharContas() {
+  const s = $('gconta'), at = localStorage.getItem(CA) || ''; s.textContent = '';
+  contas.forEach(c => { const o = document.createElement('option'); o.value = c.id; o.textContent = c.nome + (c.enc ? ' · com senha' : ''); s.appendChild(o); });
+  const n = document.createElement('option'); n.value = '__nova'; n.textContent = contas.length ? '＋ Nova conta…' : 'Nenhuma conta salva: preencha abaixo'; s.appendChild(n); s.value = contas.some(c => c.id === at) ? at : '__nova';
+}
+function preencher(c, chave) { $('gnome').value = c ? c.nome : ''; $('cgk').value = chave || ''; $('cgm').value = c ? c.modelo : ''; $('cgr').value = c ? c.reserva || '' : ''; $('glembrar').checked = true; $('gsenha').value = ''; $('gsenha').placeholder = c && c.enc ? 'senha já definida (deixe em branco para manter)' : 'opcional'; }
+async function conectarGemini(silencioso) {
+  const c = contaAtiva(); pilula('run', 'Gemini: conectando…');
+  try { const ps = await Leitura.testar({ leve: true, soGemini: true }); aplicarProvedores(ps); ultVerif = Date.now(); const nome = (c && c.nome) || 'conta desta aba';
+    pilula('ok', 'Gemini · ' + nome, 'Modelo ' + cfg.gmodel + '. Clique para abrir as configurações.'); $('gst').textContent = 'Conectado com “' + nome + '” (modelo ' + cfg.gmodel + ').'; }
+  catch (e) { pilula('bad', 'Gemini: não conectou', e.message); $('gst').textContent = 'Falha: ' + e.message; if (!silencioso) msg(e.message, 'erro'); }
+}
+async function ativarConta(id, conectar) {
+  const c = contas.find(x => x.id === id); if (!c) return; localStorage.setItem(CA, id);
+  const chave = c.enc ? abertas[id] : c.chave; if (!chave) { abrirUnlock(c); return; }
+  cfg.gkey = chave; cfg.gmodel = c.modelo; cfg.greserva = c.reserva || ''; preencher(c, chave); desenharContas();
+  if (conectar) await conectarGemini(false);
+}
+function abrirUnlock(c) { pendenteUnlock = c; $('dsbn').textContent = 'Conta “' + c.nome + '”'; $('dsbs').value = ''; $('dsbe').textContent = ''; pilula('bad', 'Gemini: bloqueada', 'Digite a senha da conta para conectar.'); $('dsb').hidden = false; $('dsbs').focus(); }
+$('dsbok').onclick = async () => {
+  const c = pendenteUnlock; if (!c) return;
+  try { abertas[c.id] = await decifrar(c.enc, $('dsbs').value); } catch (e) { $('dsbe').textContent = 'Senha incorreta.'; return; }
+  $('dsb').hidden = true; pendenteUnlock = null; await ativarConta(c.id, true);
+};
+$('dsbs').addEventListener('keydown', e => { if (e.key === 'Enter') $('dsbok').click(); });
+$('dsbcan').onclick = () => { $('dsb').hidden = true; };
+$('gpill').onclick = () => { const c = contaAtiva(); if (c && c.enc && !abertas[c.id]) abrirUnlock(c); else irPara('config'); };
+$('gconta').onchange = () => { const v = $('gconta').value; if (v === '__nova') { preencher(null, ''); $('gnome').focus(); } else ativarConta(v, true); };
+$('gnova').onclick = () => { $('gconta').value = '__nova'; preencher(null, ''); $('gnome').focus(); };
+$('gsalvar').onclick = async () => {
+  const chave = $('cgk').value.trim(), modelo = $('cgm').value.trim(), reserva = $('cgr').value.trim(), senha = $('gsenha').value;
+  if (!chave || !modelo) { msg('Informe a chave de API e o modelo do Gemini para salvar a conta.', 'erro'); return; }
+  if (senha && senha.length < 4) { msg('Use uma senha de pelo menos 4 caracteres, ou deixe em branco.', 'erro'); return; }
+  const nome = ($('gnome').value.trim() || 'Conta ' + (contas.length + 1)).slice(0, 40), existente = contas.find(c => c.id === $('gconta').value);
+  if (contas.some(c => c.id !== (existente && existente.id) && norm(c.nome) === norm(nome))) { msg('Já existe uma conta com esse nome.', 'erro'); return; }
+  if (existente && existente.enc && !senha && chave !== abertas[existente.id]) { msg('Para trocar a chave de uma conta protegida, digite a senha de novo.', 'erro'); return; }
+  cfg.gkey = chave; cfg.gmodel = modelo; cfg.greserva = reserva;
+  if (!$('glembrar').checked) { msg('Conta usada só nesta aba: não foi salva neste computador.', 'info'); await conectarGemini(false); return; }
+  const c = existente || { id: hex(4) }; Object.assign(c, { nome, modelo, reserva });
+  try { if (senha) { c.enc = await cifrar(chave, senha); delete c.chave; abertas[c.id] = chave; } else if (!c.enc) { c.chave = chave; } }
+  catch (e) { msg('Não foi possível proteger a chave com senha neste navegador.', 'erro'); return; }
+  if (!existente) contas.push(c); if (!gravarContas()) return; localStorage.setItem(CA, c.id); desenharContas(); $('gsenha').value = '';
+  await conectarGemini(false); msg('Conta “' + nome + '” salva. Ela conecta sozinha quando você abrir o site.', 'ok');
+};
+$('gexcl').onclick = () => {
+  const c = contas.find(x => x.id === $('gconta').value); if (!c) { msg('Escolha uma conta salva para excluir.', 'erro'); return; }
+  confirmar('Excluir conta', 'A chave salva da conta “' + c.nome + '” será apagada deste navegador. Para invalidá-la no Google, apague a chave também no AI Studio.', 'Excluir', () => {
+    contas = contas.filter(x => x.id !== c.id); delete abertas[c.id]; gravarContas();
+    if (localStorage.getItem(CA) === c.id) { localStorage.removeItem(CA); cfg.gkey = ''; cfg.gmodel = ''; cfg.greserva = ''; preencher(null, ''); pilula('off', 'Gemini: sem conta', 'Clique para salvar uma conta do Gemini.'); $('cprov').textContent = ''; $('gst').textContent = ''; }
+    desenharContas(); msg('Conta excluída.', 'ok'); });
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && contaAtiva() && cfg.gkey && Date.now() - ultVerif > 30 * 60 * 1000) conectarGemini(true); });
+function iniciarContas() {
+  desenharContas(); const c = contaAtiva();
+  if (!c) { pilula('off', 'Gemini: sem conta', 'Clique para salvar uma conta do Gemini.'); return; }
+  if (c.enc) { abrirUnlock(c); return; }
+  ativarConta(c.id, true);
+}
+
 window.Planilha = { aplicar, confirmarLinha, verificar, toCsv, irPara, get pend() { return pend; }, set pend(v) { pend = v; desenharPend(); }, get saved() { return saved; }, get listas() { return listas; }, get sel() { return sel; }, lerTodas, desenharSalvos };
-gravar(); gravarListas(); preencherDest(); desenharPend(); desenharSalvos(); irPara('fotos'); if (rasc) msg('Há uma conferência não finalizada. Abra “Conferência” para recuperar.', 'info');
+gravar(); gravarListas(); preencherDest(); desenharPend(); desenharSalvos(); irPara('fotos'); iniciarContas(); if (rasc) msg('Há uma conferência não finalizada. Abra “Conferência” para recuperar.', 'info');
 })();
