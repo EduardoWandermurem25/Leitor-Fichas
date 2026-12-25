@@ -1,5 +1,10 @@
 # Leitor de fichas · Etapa 2: leitura, conferência e planilha
 
+## Conta do Gemini salva e contador
+- **Salvar a conta:** em Configuração → Gemini, preencha nome, chave e modelo e toque em **Salvar conta**. Ela fica neste navegador e **conecta sozinha sempre que você abrir o site** (a verificação é leve: não gasta leitura). A pílula no topo mostra o estado (verde = conectado, vermelho = problema/bloqueada) e leva às configurações. Pode salvar várias contas e trocar pelo seletor.
+- **Segurança:** sem senha, a chave fica em texto no navegador deste computador (use só em computador seu). Com senha, ela é guardada cifrada (AES-256 com chave derivada da senha) e a senha é pedida ao abrir o site. "Lembrar" desmarcado = só vale nesta aba. A chave nunca vai para o GitHub.
+- **Contador:** agora mostra **leituras concluídas** e, separado, as **tentativas enviadas ao Google** (inclui repetições por alta demanda e testes de conexão). O limite diário local só conta o que o Google aceitou. Há o botão **Zerar contador do mês**.
+
 ## Novidades: arquivo do computador, e-mail e Receita Federal
 - **Enviar arquivos pelo computador:** na seção Fotos, arraste imagens para a área tracejada, clique para escolher ou cole com Ctrl+V. Aceita JPG, PNG e WEBP até 25 MB (PDF e HEIC não são lidos). As imagens seguem o mesmo caminho das fotos do celular: recorte, leitura, conferência.
 - **E-mail:** novo campo depois da data de nascimento, **opcional** (em branco é aceito). A leitura é instruída a parar no e-mail e **ignorar a área de assinatura**; se algum texto vier colado ao e-mail, ele é descartado e o campo fica amarelo para você conferir. Aceita e-mails de qualquer provedor ou domínio (gmail, hotmail, outlook, yahoo, uol, corporativos, .com.br, .gov.br etc.). A página confere apenas o **formato** e sugere (sem aplicar) correção de domínios parecidos com provedores comuns, como gmial.com. **Ela não consegue confirmar que a caixa de e-mail existe.** No "Ajustar colunas" há uma 5ª linha para o e-mail; a assinatura fica depois dela.
